@@ -45,30 +45,37 @@ export const stepLength = (slow, fast, w) => CLIP[slow].stride + (CLIP[fast].str
 export function track(keys, t) { let i = 0; while (i < keys.length - 2 && t >= keys[i + 1][0]) i++; const [a, u] = keys[i], [b, v] = keys[i + 1]; return u + (v - u) * clamp((t - a) / (b - a), 0, 1); }
 
 /**
- * The monk's own walk, built from footfalls so a planted foot never slides: heel down, sole flat, roll off the toes, long swing.
- * Tall hips that ride over the standing leg, shoulders against hips, a loose left arm, the staff carried low in the right.
- * Same phase as the recorded walk and run (left heel lands at 0), so it opens into the run. Left and right are half a turn apart.
+ * The monk's own gaits, built from footfalls so a planted foot never slides: heel down, sole flat, roll off the toes, then a swing through
+ * the `air` keys [share of the swing, forward, up, toes down]. Shoulders turn against hips; the left arm works, the right carries the staff low.
+ * Same phase as the recorded walk and run (left heel lands at 0), so any two blend. Left and right are half a turn apart.
  */
-function stroll(n = 48) {
-  const TAU = Math.PI * 2, STRIDE = 1.5, LAND = 0.37, FLAT = 0.1, RISE = 0.33, OFF = 0.61, TOE = 0.14, HEEL = -0.05, SOLE = 0.1, ease = k => k * k * (3 - 2 * k), data = [];
+function stride(o, n = 48) {
+  const TAU = Math.PI * 2, TOE = 0.14, HEEL = -0.05, SOLE = 0.1, ease = k => k * k * (3 - 2 * k), data = [];
   // an ankle turned by `a` (toes down is positive) about a point of the sole that stays on the floor
-  const about = (z, at, up, a) => [z + at - at * Math.cos(a) + (SOLE - up) * Math.sin(a), up + at * Math.sin(a) + (SOLE - up) * Math.cos(a) - 0.02];
-  const planted = u => { const z = LAND - STRIDE * u; if (u < FLAT) { const a = -0.36 * (1 - ease(u / FLAT)); return [...about(z, HEEL, 0, a), a]; } if (u < RISE) return [z, SOLE - 0.02, 0]; const a = 1.0 * ((u - RISE) / (OFF - RISE)) ** 1.6; return [...about(z, TOE, 0.03, a), a]; };
+  const about = (z, at, up, a) => [z + at - at * Math.cos(a) + (SOLE - up) * Math.sin(a), up + at * Math.sin(a) + (SOLE - up) * Math.cos(a) - 0.02, a];
+  const planted = u => { const z = o.land - o.stride * u; if (u < o.flat) return about(z, HEEL, 0, -o.heel * (1 - ease(u / o.flat))); return about(z, TOE, 0.03, u < o.rise ? 0 : o.push * ((u - o.rise) / (o.off - o.rise)) ** 1.6); };
+  const T = 1 - o.off, e = 0.002, rate = (a, b) => a.map((v, i) => (b[i] - v) / e * T), up = planted(o.off), down = planted(0);
+  const keys = [[0, ...up], ...o.air, [1, ...down]], slope = keys.map((k, i) => i === 0 ? rate(planted(o.off - e), up) : i === keys.length - 1 ? rate(down, planted(e)) : [1, 2, 3].map(j => (keys[i + 1][j] - keys[i - 1][j]) / (keys[i + 1][0] - keys[i - 1][0])));
   const foot = u => {
-    u -= Math.floor(u); if (u < OFF) return planted(u); const T = 1 - OFF, k = (u - OFF) / T, e = 0.004, a = planted(OFF - e), b = planted(OFF - 1e-6), c = planted(0), d = planted(e), h = i => { const k2 = k * k, k3 = k2 * k, va = (b[i] - a[i]) / e * T, vb = (d[i] - c[i]) / e * T; return (2 * k3 - 3 * k2 + 1) * b[i] + (k3 - 2 * k2 + k) * va + (3 * k2 - 2 * k3) * c[i] + (k3 - k2) * vb; };
-    return [h(0), Math.max(0.085, b[1] + (c[1] - b[1]) * ease(k) + 0.085 * Math.sin(Math.PI * k ** 0.62) ** 2), b[2] + (c[2] - b[2]) * ease(Math.min(1, k * 1.45))];
+    u -= Math.floor(u); if (u < o.off) return planted(u); const k = (u - o.off) / T; let i = 0; while (i < keys.length - 2 && k > keys[i + 1][0]) i++; const a = keys[i], b = keys[i + 1], d = b[0] - a[0], x = (k - a[0]) / d, x2 = x * x, x3 = x2 * x;
+    return [0, 1, 2].map(j => (2 * x3 - 3 * x2 + 1) * a[j + 1] + (x3 - 2 * x2 + x) * d * slope[i][j] + (3 * x2 - 2 * x3) * b[j + 1] + (x3 - x2) * d * slope[i + 1][j]);
   };
   for (let i = 0; i < n; i++) {
-    const f = i / n, c = Math.cos(TAU * f), s = Math.sin(TAU * f), late = Math.cos(TAU * (f - 0.04)), y = 0.876 - 0.02 * Math.cos(2 * TAU * (f - 0.03)), aL = 0.05 - 0.40 * late, aR = 0.02 + 0.24 * late, L = foot(f), R = foot(f + 0.5);
-    const p = pose({ hip: [0.026 * s, y, 0], hr: [0.03, -0.15 * c, 0.05 * s], ch: [0.055 + 0.012 * Math.cos(2 * TAU * f), 0.13 * late, -0.028 * s], hd: [0.02, 0.02 * late, 0], off: [1, 0], so: [0.1], g: [0, 0.3],
-      hL: [0.285 - 0.05 * Math.max(0, aL), 0.355 - (0.535 - 0.07 * Math.max(0, aL)) * Math.cos(aL), -0.05 + 0.53 * Math.sin(aL)], hR: [-0.28, -0.15, 0.4 * Math.sin(aR)],
-      st: [-0.29 - 0.01 * s, y - 0.095 + 0.5 * (1 - Math.cos(aR)), 0.02 + 0.5 * Math.sin(aR), 0.1 + 0.02 * c, 0.2 - 0.05 * late] });
-    for (const [k, F, x] of [['L', L, 1], ['R', R, -1]]) { p.set([x * 0.085, F[1], F[0]], S['f' + k]); p.set(quat(F[2], x * 0.12, 0), S['t' + k]); p.set([x * 0.12 - 0.04 * c, 0.1, 0.99], S['k' + k]); p.set([-0.28 * x, 0.14, 0.95], S['e' + k]); }
+    const f = i / n, c = Math.cos(TAU * f), s = Math.sin(TAU * f), late = Math.cos(TAU * (f - 0.04)), y = o.tall - o.bob * Math.cos(2 * TAU * (f - o.low));
+    const aL = o.arm[0] - o.arm[1] * late, bend = aL + o.arm[2] - o.arm[3] * late, ahead = Math.max(0, -late), aR = o.staff[0] + o.staff[1] * late;
+    const p = pose({ hip: [0.026 * s, y, 0], hr: [o.lean * 0.5, -o.hips * c, 0.05 * s], ch: [o.lean + 0.014 * Math.cos(2 * TAU * f), o.chest * late, -0.028 * s], hd: [0.02 + o.lean * 0.15, 0.02 * late, 0], off: [1, 0], so: [0.1], g: [0, 0.3],
+      hL: [0.29 - o.arm[4] * ahead, 0.355 - 0.274 * Math.cos(aL) - 0.27 * Math.cos(bend), -0.05 + 0.274 * Math.sin(aL) + 0.27 * Math.sin(bend)], hR: [-0.28, -0.15, 0.4 * Math.sin(aR)],
+      st: [-0.3 - 0.01 * s, y - 0.095 + o.staff[2] + 0.5 * (1 - Math.cos(aR)), 0.02 + o.lean * 0.4 + 0.5 * Math.sin(aR), 0.1 + 0.03 * c, 0.15 - 0.05 * late] });
+    for (const [k, F, x] of [['L', foot(f), 1], ['R', foot(f + 0.5), -1]]) { p.set([x * o.wide, F[1], F[0]], S['f' + k]); p.set(quat(F[2], x * 0.1, 0), S['t' + k]); p.set([x * 0.12 - 0.04 * c, 0.1, 0.99], S['k' + k]); p.set([-0.28 * x, 0.14, 0.95], S['e' + k]); }
     data.push(p);
   }
-  return { n, cycle: 1, stride: STRIDE, data };
+  return { n, cycle: 1, stride: o.stride, data };
 }
-CLIP.stroll = stroll();
+CLIP.stroll = stride({ stride: 1.5, land: 0.37, heel: 0.36, flat: 0.1, rise: 0.33, off: 0.61, push: 1, air: [[0.3, -0.2, 0.235, 0.72], [0.66, 0.24, 0.15, -0.08]], tall: 0.876, bob: 0.02, low: 0.03, lean: 0.055, hips: 0.15, chest: 0.26, wide: 0.085, arm: [0.0, 0.4, 0.3, 0.12, 0.05], staff: [0.02, 0.24, 0] });
+CLIP.jog = stride({ stride: 2.15, land: 0.27, heel: 0.2, flat: 0.07, rise: 0.17, off: 0.38, push: 1.05, air: [[0.24, -0.52, 0.42, 1.35], [0.5, -0.14, 0.40, 0.8], [0.78, 0.33, 0.25, 0.05]], tall: 0.85, bob: 0.032, low: 0.17, lean: 0.13, hips: 0.17, chest: 0.34, wide: 0.075, arm: [-0.12, 0.55, 1.75, 0.2, 0.12], staff: [0.0, 0.3, 0.03] });
+CLIP.sprint = stride({ stride: 3.1, land: 0.27, heel: 0.1, flat: 0.05, rise: 0.11, off: 0.27, push: 1.15, air: [[0.22, -0.62, 0.52, 1.5], [0.48, -0.2, 0.54, 0.95], [0.78, 0.45, 0.3, 0.05]], tall: 0.842, bob: 0.036, low: 0.13, lean: 0.34, hips: 0.22, chest: 0.42, wide: 0.065, arm: [-0.1, 0.8, 1.75, 0.25, 0.14], staff: [-0.05, 0.42, 0.06] });
+/** Walk, jog, sprint: which two gaits a speed lies between, and how far along. Steps stretch as he speeds up. */
+export const pace = v => v < 3.2 ? ['stroll', 'jog', clamp((v - 2) / 1.2, 0, 1)] : ['jog', 'sprint', clamp((v - 3.2) / 2, 0, 1)];
 
 const P = pose, Z = o => pose({ off: [1, 1], ...o });
 const stance = { fL: [0.2, 0.08, 0.3, 0], fR: [-0.24, 0.08, -0.34, 0] };

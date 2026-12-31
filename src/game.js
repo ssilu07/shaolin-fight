@@ -1,6 +1,6 @@
 // Combat, enemies, bosses and camera. What must be done in each mission lives in missions.js.
 import * as THREE from 'three';
-import { Rig, dress, M, D, N, CLIP, play as clip, gait, stepLength, track, mix, nudge } from './fighter.js';
+import { Rig, dress, M, D, N, CLIP, play as clip, gait, pace, stepLength, track, mix, nudge } from './fighter.js';
 import { TOP, BELL, LOG } from './world.js';
 import { tap } from './buzz.js';
 import { Fires } from './fire.js';
@@ -250,12 +250,13 @@ export class Game {
     let pose = null, trail = false; const guard = () => ready(this.clock); const fr = k => { const e = Math.exp(-k * dt); P.v.x *= e; P.v.z *= e; };
     { let near = 99; for (const f of this.foes) if (f.alive && f.state !== 'sleep' && f.state !== 'patrol') near = Math.min(near, f.p.distanceTo(P.p)); const ready = near < (P.ready ? 10 : 8.5); if (ready !== P.ready) { P.ready = ready; if (P.speed < 0.35 && P.state === 'move') this.rig.blend(0.42); } }
     if (P.state === 'move') {
-      // with nobody near he sets off walking, holds it long enough to be seen, and works up to a run
-      P.go = mag > 0.05 ? (P.go || 0) + dt : Math.max(0, (P.go || 0) - dt * 4); if (P.go > 2) P.go = 2; const u = P.ready ? 1 : clamp((P.go - 0.7) / 0.9, 0, 1), was = P.speed || 0, sp = Math.min(5.4 * mag, lerp(1.8, 5.4, u * u * (3 - 2 * u))) * (P.load ? 0.78 : 1) * (this.strong.speed || 1), k = Math.min(1, dt * (P.ready ? 11 : 7)); P.v.x = lerp(P.v.x, mag > 0.05 ? mx / mag * sp : 0, k); P.v.z = lerp(P.v.z, mag > 0.05 ? mz / mag * sp : 0, k); P.speed = Math.hypot(P.v.x, P.v.z); if (mag > 0.1) P.yaw = turn(P.yaw, Math.atan2(mx, mz), dt * 10);
+      // with nobody near he sets off walking, breaks into a jog, and works up to a run
+      P.go = mag > 0.05 ? (P.go || 0) + dt : Math.max(0, (P.go || 0) - dt * 4); if (P.go > 2) P.go = 2; const u = P.ready ? 1 : clamp((P.go - 0.35) / 1.25, 0, 1), was = P.speed || 0, sp = Math.min(5.4 * mag, lerp(1.8, 5.4, u * u * (3 - 2 * u))) * (P.load ? 0.78 : 1) * (this.strong.speed || 1), k = Math.min(1, dt * (P.ready ? 11 : 7)); P.v.x = lerp(P.v.x, mag > 0.05 ? mx / mag * sp : 0, k); P.v.z = lerp(P.v.z, mag > 0.05 ? mz / mag * sp : 0, k); P.speed = Math.hypot(P.v.x, P.v.z); if (mag > 0.1) P.yaw = turn(P.yaw, Math.atan2(mx, mz), dt * 10);
       const run = P.speed > 0.35; if (run !== P.run) { P.run = run; if (run) P.phase = 0.9; this.rig.blend(run ? 0.26 : 0.34); } if (P.landT > 0) P.landT -= dt;
-      if (run) { const w = clamp((P.speed - 2.3) / 1.7, 0, 1), o = P.phase; P.phase += P.speed / stepLength('stroll', 'run', w) * dt; if (Math.floor(o * 2) !== Math.floor(P.phase * 2)) this.step(0.55 + w * 0.45); pose = gait('stroll', 'run', w, P.phase); if (w > 0.6 && Math.floor(o * 2) !== Math.floor(P.phase * 2) && Math.random() < 0.5) this.fx.dust(P.p.x, P.p.y - 0.05, P.p.z, 1, 0.45);
-        const tr = clamp(wrap(P.yaw - (P.yaw0 ?? P.yaw)) / Math.max(dt, 0.004) * 0.035 * Math.max(w, 0.3), -0.24, 0.24); P.lean = lerp(P.lean || 0, tr, Math.min(1, dt * 9)); nudge(pose, 'ch', 0, P.lean * 0.4, -P.lean); nudge(pose, 'hr', 0, 0, -P.lean * 0.7); nudge(pose, 'hd', 0, P.lean * 1.2, 0);
+      if (run) { const w = clamp((P.speed - 2.3) / 1.7, 0, 1), o = P.phase, [slow, fast, k] = pace(P.speed); P.phase += P.speed / stepLength(slow, fast, k) * dt; const fell = Math.floor(o * 2) !== Math.floor(P.phase * 2); if (fell) this.step(0.55 + w * 0.45); pose = gait(slow, fast, k, P.phase); if (fell && w > 0.4) this.fx.dust(P.p.x, P.p.y - 0.05, P.p.z, 1, 0.3 + w * 0.2);
+        const tr = clamp(wrap(P.yaw - (P.yaw0 ?? P.yaw)) / Math.max(dt, 0.004) * 0.05 * Math.max(w, 0.3), -0.32, 0.32); P.lean = lerp(P.lean || 0, tr, Math.min(1, dt * 9)); nudge(pose, 'ch', 0, P.lean * 0.4, -P.lean); nudge(pose, 'hr', 0, 0, -P.lean * 0.7); nudge(pose, 'hd', 0, P.lean * 1.2, 0);
         P.push = lerp(P.push || 0, clamp((P.speed - was) / Math.max(dt, 0.004) * 0.016, -0.13, 0.13), Math.min(1, dt * 7)); nudge(pose, 'ch', P.push, 0, 0); nudge(pose, 'hr', P.push * 0.4, 0, 0); // into it as he gathers speed, back on his heels as he pulls up
+        if (P.landT > 0) { const d = Math.sin(Math.min(1, P.landT / 0.34) ** 1.6 * Math.PI); pose[1] -= 0.16 * d; pose[48] -= 0.12 * d; nudge(pose, 'ch', 0.22 * d, 0, 0); } // the knees take a landing on the run
         if (this.sneak) { nudge(pose, 'ch', 0.2, 0, 0); nudge(pose, 'hd', -0.16, 0, 0); pose[1] -= 0.05; } }
       else { const n = this.target(7, Math.sin(P.yaw), Math.cos(P.yaw)); if (n) P.yaw = turn(P.yaw, Math.atan2(n.p.x - P.p.x, n.p.z - P.p.z), dt * 6); if (!P.ready) { pose = pA; pose.set(M.calm); const b = Math.sin(this.clock * 1.5); nudge(pose, 'ch', b * 0.012, 0, 0); pose[1] += b * 0.003; nudge(pose, 'hd', -b * 0.008, Math.sin(this.clock * 0.37) * 0.12, 0); } if (P.landT > 0) pose = clip('air', 34 - P.landT * 40); }
     } else if (P.state === 'attack' || P.state === 'kick') {
