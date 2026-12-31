@@ -1,6 +1,6 @@
 // The last one standing: one great blow, seen slowly and from the side.
 import { clamp, lerp } from './art.js';
-import { camHits } from './places.js';
+import { lensHits } from './places.js';
 
 const KINDS = { walker: 1, leaper: 1, brute: 1, shield: 1, archer: 1 }, OPEN = { walk: 1, wind: 1, claw: 1, stun: 1, hurt: 1, aim: 1, reach: 1 }, BLOWS = { attack: ['lift', 'crown', 's4', 's3'], kick: ['pole', 'spin'] };
 
@@ -14,7 +14,7 @@ export function finisher(g, want, mx, mz, MOVES) {
 }
 /** Set the camera beside the two of them, on whichever side has room. */
 export function watch(g, f, dist, hold = 1.25) {
-  const P = g.pl, yaw = Math.atan2(f.p.x - P.p.x, f.p.z - P.p.z), y = P.p.y + 1.2, x = (P.p.x + f.p.x) / 2, z = (P.p.z + f.p.z) / 2, clear = s => { const a = yaw + s * 1.3; let L = 0.5; while (L < dist && !camHits(x - Math.sin(a) * L, y, z - Math.cos(a) * L)) L += 0.2; return L; };
+  const P = g.pl, yaw = Math.atan2(f.p.x - P.p.x, f.p.z - P.p.z), y = P.p.y + 1.2, x = (P.p.x + f.p.x) / 2, z = (P.p.z + f.p.z) / 2, clear = s => { const a = yaw + s * 1.3; let L = 0.5; while (L < dist && !lensHits(x - Math.sin(a) * L, y, z - Math.cos(a) * L)) L += 0.2; return L; };
   const l = clear(1), r = clear(-1), near = Math.sin(g.cam.yaw - yaw) >= 0 ? 1 : -1, side = Math.abs(l - r) < 0.3 ? near : l > r ? 1 : -1; if (g.camera.aspect < 1) dist *= 1.35; return g.shot = { f, yaw, side, dist, hold, t: 0, k: 0, hit: false, on: Math.max(l, r) > 1.7 };
 }
 /** Real time, once a frame, before anything moves. */
@@ -27,6 +27,6 @@ export function tend(g, real) {
 /** Lean the finished camera over towards the shot. */
 export function frame(g) {
   const s = g.shot; if (!s?.on || !s.k) return; const P = g.pl.p, f = s.f.p, c = g.camera, t = g.cam.look, e = s.k * s.k * (3 - 2 * s.k), d = Math.hypot(f.x - P.x, f.z - P.z), h = Math.min(0.5, 1.5 / (d || 1)), x = lerp(P.x, f.x, h), z = lerp(P.z, f.z, h), y = P.y + 1.05 + clamp((f.y - P.y) * 0.3, 0, 0.7);
-  const a = s.yaw + s.side * (1.3 - 0.1 * s.t), p = 0.1, want = s.dist + clamp(d - 2, 0, 2) * 0.5, X = -Math.sin(a) * Math.cos(p), Y = Math.sin(p), Z = -Math.cos(a) * Math.cos(p); let L = 0.6; while (L < want && !camHits(x + X * (L + 0.25), y + Y * (L + 0.25), z + Z * (L + 0.25))) L += 0.1; s.len = s.len === undefined || L < s.len ? L : lerp(s.len, L, 0.1);
+  const a = s.yaw + s.side * (1.3 - 0.1 * s.t), p = 0.1, want = s.dist + clamp(d - 2, 0, 2) * 0.5, X = -Math.sin(a) * Math.cos(p), Y = Math.sin(p), Z = -Math.cos(a) * Math.cos(p); let L = 0.6; while (L < want && !lensHits(x + X * (L + 0.25), y + Y * (L + 0.25), z + Z * (L + 0.25))) L += 0.1; s.len = s.len === undefined || L < s.len ? L : lerp(s.len, L, 0.1);
   c.position.set(lerp(c.position.x, x + X * s.len, e), lerp(c.position.y, y + Y * s.len, e), lerp(c.position.z, z + Z * s.len, e)); c.lookAt(lerp(t.x, x, e), lerp(t.y + 0.12, y, e), lerp(t.z, z, e));
 }

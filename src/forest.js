@@ -16,6 +16,12 @@ const land = (x, z) => { const g = gorge(z); return flat(x, z) * (1 - g) - g * (
 export const sag = z => 0.02 - 3.4 * Math.sin(clamp((SPAN.z0 - z) / (SPAN.z0 - SPAN.z1), 0, 1) * Math.PI);
 const planks = Array.from({ length: Math.round((SPAN.z0 - SPAN.z1) / SPAN.step) + 1 }, (_, i) => ({ z: SPAN.z0 - i * SPAN.step, gone: 0, v: 0, y: 0 })), plank = z => planks[clamp(Math.round((SPAN.z0 - z) / SPAN.step), 0, planks.length - 1)];
 const onSpan = z => z < SPAN.z0 && z > SPAN.z1;
+/** Culms standing between the lens and the monk, or against the lens, are folded away (their shadows stay). */
+function clearView(m) {
+  m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    vec2 foot = (modelMatrix * instanceMatrix[3]).xz - cameraPosition.xz, ahead = normalize(-vec2(viewMatrix[0][2], viewMatrix[2][2]) + 1e-5);
+    float along = dot(foot, ahead); if (along > -0.8 && along < 3.8 && length(foot - ahead * along) < 0.75) transformed *= 0.0;`); };
+}
 export const forest = {
   name: 'forest', solids, box: [-20, 20, -4, 10, -197, 17], waterY: -40, water: 'Into the gorge', air: 'Into the gorge', planks,
   ground(x, z, o = {}) { o.kind = 'stone'; o.wood = false; if (onSpan(z)) { const p = plank(z); if (Math.abs(x) < SPAN.w + 0.15 && !p.gone) { o.y = sag(z) + p.y; o.kind = 'rope'; } else { o.kind = 'abyss'; o.y = -44; } return o; } o.y = flat(x, z); return o; },
@@ -24,6 +30,8 @@ export const forest = {
     for (const s of solids) { if (s.off) continue; const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz), R = s.r + r; if (d < R && d > 1e-4) { p.x = s.x + dx / d * R; p.z = s.z + dz / d * R; } }
   },
   camHits(x, y, z) { if (onSpan(z)) return y < sag(z) + 0.3 && Math.abs(x) < 2; if (y < land(x, z) + 0.3) return true; for (const s of solids) if (!s.off && y < (s.h || 2) && Math.hypot(x - s.x, z - s.z) < s.r + 0.1) return true; return away(x, z) > 0.9; },
+  /** For the camera alone: it may stand back among the culms, or at the edge of the path it is pushed onto the monk's neck. Those in its way are not drawn. */
+  lensHits(x, y, z) { return forest.camHits(x, y, z) && (onSpan(z) || y < land(x, z) + 0.3 || away(x, z) > 3.6 || solids.some(s => !s.off && y < (s.h || 2) && Math.hypot(x - s.x, z - s.z) < s.r + 0.1)); },
   way(f, P) { if (P.z < SPAN.z0 && f.p.z > SPAN.z0 && Math.abs(f.p.x) > 0.9) return [0, SPAN.z0 + 0.6]; if (P.z > SPAN.z1 && f.p.z < SPAN.z1 && Math.abs(f.p.x) > 0.9) return [0, SPAN.z1 - 0.6]; if (Math.abs(P.z - f.p.z) > 9 && f.p.z > SPAN.z0) { const z = f.p.z + Math.sign(P.z - f.p.z) * 5; return [mid(z), z]; } return [P.x, P.z]; }, around() {},
   hit(o, p) { return !onSpan(p.z) && p.y < 4 && away(p.x, p.z) > 0.8 ? 'x' : p.z > 14 ? 'z' : null; },
   spot(where, P) {
@@ -47,7 +55,7 @@ function build(scene, temple) {
     const y = flat(x, z), h = 8.5 + r() * 5, R = 0.045 + r() * 0.045, lx = (r() - 0.5) * 0.16, lz = (r() - 0.5) * 0.16, key = Math.floor((30 - z) / 12) * 2 + (x > mid(z) ? 1 : 0); if (!sets.has(key)) sets.set(key, []); e.set(lx, r() * 6.28, lz); q.setFromEuler(e); k.set(r() < 0.14 ? '#b3a878' : ['#8b9a66', '#7b8c5c', '#98a470'][(r() * 3) | 0]).multiplyScalar(0.8 + r() * 0.4); sets.get(key).push([new THREE.Matrix4().compose(V3(x, y - 0.25, z), q, V3(R, h, R)), k.clone()]);
     const up = V3(0, 1, 0).applyQuaternion(q); const n = d < 9 ? 24 : d < 17 ? 12 : 6, big = d < 9 ? 1.25 : d < 17 ? 1.7 : 2.3; for (let i = 0; i < n; i++) { const t = 0.30 + 0.68 * Math.sqrt(r()), p = V3(x, y, z).addScaledVector(up, h * t), a = r() * 6.28, dir = V3(Math.sin(a), 0.10 - 0.55 * r(), Math.cos(a)).normalize(), o = V3(x, y + h * 0.74, z); F.spray(p, dir, (0.95 + r() * 0.6) * big * (1.25 - t * 0.45), r() < 0.5 ? 0 : 2, k.setRGB(0.86, 0.90, 0.74).multiplyScalar(0.8 + r() * 0.45), o, V3(1.5, h * 0.32, 1.5), 0.85); }
   }
-  W.still = []; W.culms = []; for (const l of sets.values()) { const m = new THREE.InstancedMesh(G, stem, l.length); l.forEach(([a, b], i) => { m.setMatrixAt(i, a); m.setColorAt(i, b); }); m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); m.userData.box = new THREE.Box3().setFromPoints(l.map(([a]) => V3(a.elements[12], a.elements[13], a.elements[14]))); W.culms.push(m); W.still.push(m); }
+  clearView(stem); W.still = []; W.culms = []; for (const l of sets.values()) { const m = new THREE.InstancedMesh(G, stem, l.length); l.forEach(([a, b], i) => { m.setMatrixAt(i, a); m.setColorAt(i, b); }); m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); m.userData.box = new THREE.Box3().setFromPoints(l.map(([a]) => V3(a.elements[12], a.elements[13], a.elements[14]))); W.culms.push(m); W.still.push(m); }
   // floor: ferns, grass, stones, fallen stems
   for (let i = 0; i < 900; i++) { const z = 14 - r() * 208; if (z < SPAN.z0 + 1 && z > SPAN.z1 - 1) continue; const s = r() < 0.5 ? -1 : 1, rim = z < SPAN.z1, w = rim ? Math.sqrt(Math.max(0, CLEAR.r ** 2 - (z - CLEAR.z) ** 2)) : half(z), x = (rim ? 0 : mid(z)) + s * (w - 0.6 + r() * r() * 11), y = flat(x, z), o = V3(x, y - 0.3, z), h = 0.32 + r() * 0.45; for (let j = 0; j < 4; j++) F.spray(V3(x + (r() - 0.5) * 0.4, y - 0.06, z + (r() - 0.5) * 0.4), V3((r() - 0.5) * 0.7, 1, (r() - 0.5) * 0.7).normalize(), h, 1, k.set(r() < 0.6 ? '#7f9a55' : '#a49f62').multiplyScalar(0.8), o, V3(0.5, 0.7, 0.5), 0.9); }
   for (let i = 0; i < 70; i++) { const z = 12 - r() * 205; if (z < SPAN.z0 + 1 && z > SPAN.z1 - 1) continue; const s = r() < 0.5 ? -1 : 1, rim = z < SPAN.z1, w = rim ? Math.sqrt(Math.max(0, CLEAR.r ** 2 - (z - CLEAR.z) ** 2)) : half(z), x = (rim ? 0 : mid(z)) + s * (w + 0.5 + r() * 6), a = 0.25 + r() * r() * 0.9; K.rock(x, flat(x, z) + a * 0.2, z, a, a * 0.7, a * (0.8 + r() * 0.5), r() < 0.5 ? '#857b68' : '#8f8674'); }
