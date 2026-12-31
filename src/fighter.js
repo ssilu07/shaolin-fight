@@ -13,7 +13,7 @@ const BIND = NAMES.map(n => { const b = MID[n] || SIDE[n[0]]; return V(MID[n] ||
 // The body was modelled with its arms out. Arm bones work in a hanging frame, so their inverse binds include the quarter turn.
 const INVERSE = NAMES.map((n, i) => { const t = new THREE.Matrix4().makeTranslation(-BIND[i].x, -BIND[i].y, -BIND[i].z); return !MID[n] && 'aeth'.includes(n[0]) ? new THREE.Matrix4().makeRotationZ(n[1] === 'L' ? -Math.PI / 2 : Math.PI / 2).multiply(t) : t; });
 const ARM = [0.274, 0.2762], LEG = [0.406, 0.4213], PALM = [0.043, -0.1, 0.01]; // PALM: centre of the closed fist from the wrist
-const FRONT = 0.25, WRIST = 1.35; // how far a fist keeps from the spine, and how far (radians) a wrist may bend
+const FRONT = 0.25, WRIST = 1.35, LOW = 4, COST = [], SW = [], BEST = [0], GIVE = [0], UP = V(), HY = V(), H0 = new THREE.Quaternion(); // how far a fist keeps from the spine, how far (radians) a wrist may bend, how much an elbow dislikes rising over the shoulder
 
 // ---------- assets ----------
 const lib = {}, tex = {}; const BASE = import.meta.env.BASE_URL + 'char/';
@@ -141,7 +141,7 @@ export class Rig {
     this.line = new THREE.SkinnedMesh(lib[kind], [INK, INK, NONE, NONE]); this.line.boundingSphere = REACH; this.body.add(this.line); this.line.bind(this.mesh.skeleton, this.mesh.bindMatrix);
     if (kind === 'monk') { this.staff = makeStaff(); this.body.add(this.staff); }
     if (kind === 'butcher') this.hold(14, cleaver()); if (kind === 'ninja') { this.hold(14, dagger()); this.hold(9, dagger()); } if (kind === 'villager' && seed % 2) this.hold(4, strawHat());
-    this.p = new Float32Array(N); this.from = new Float32Array(N); this.fade = 1; this.fadeLen = 0.1; this.sway = V(); this.swayV = V(); this.shiver = 0; this.time = Math.random() * 9; this.flip = { L: 1, R: 1 }; this.swing = { L: 0, R: 0 }; this.grip = { L: 0, R: 0 }; this.pole = { L: V(-0.5, 0.65, 0.55), R: V(0.5, 0.65, 0.55) }; this.dir = V(0, 0, 1);
+    this.p = new Float32Array(N); this.from = new Float32Array(N); this.fade = 1; this.fadeLen = 0.1; this.sway = V(); this.swayV = V(); this.shiver = 0; this.time = Math.random() * 9; this.flip = { L: 1, R: 1 }; this.swing = { L: 0, R: 0 }; this.grip = { L: 0, R: 0 }; this.turned = { L: 1, R: 1 }; this.hand = { L: V(0.2, 0.5, -0.8), R: V(-0.2, 0.5, -0.8) }; this.dt = 1 / 60; this.pole = { L: V(-0.5, 0.65, 0.55), R: V(0.5, 0.65, 0.55) }; this.dir = V(0, 0, 1);
     this.p.set((kind === 'monk' ? M : D).idle); this.apply();
   }
   setStaff(tier) { this.staff.geometry = staffLook(tier); this.staff.material.roughness = tier ? 0.3 : 0.42; }
@@ -150,7 +150,7 @@ export class Rig {
   blend(sec = 0.1) { this.from.set(this.p); this.fade = 0; this.fadeLen = sec; }
   /** Play a target pose, cross-fading from wherever the body was at the last blend(). */
   set(target, dt) {
-    this.time += dt; this.fade = Math.min(1, this.fade + dt / this.fadeLen); const k = this.fade * this.fade * (3 - 2 * this.fade);
+    this.dt = dt; this.time += dt; this.fade = Math.min(1, this.fade + dt / this.fadeLen); const k = this.fade * this.fade * (3 - 2 * this.fade);
     if (k >= 1) this.p.set(target); else mix(this.from, target, k, this.p);
     this.p[1] += Math.sin(this.time * 2.4) * 0.004;
     if (this.shiver) for (let i = 7; i < 21; i++) this.p[i] += (Math.random() - 0.5) * this.shiver * (i < 15 ? 0.5 : 1);
@@ -171,20 +171,27 @@ export class Rig {
     T.set(p[h], p[h + 1], p[h + 2]).applyQuaternion(chest.quaternion).add(C0); W.copy(T);
     if (free < 1) { GP.copy(AT).addScaledVector(AX, this.grip[L]); W.lerpVectors(GP, T, free); }
     place(c, chest, I['c' + L], 2); dir.subVectors(W, c.position).normalize().applyQuaternion(q1.copy(chest.quaternion).invert()); // the shoulder girdle follows the reach
-    c.quaternion.copy(chest.quaternion).multiply(q1.setFromEuler(e1.set(0, -s * clamp(dir.z * 0.38, -0.2, 0.4), s * clamp((dir.y + 0.35) * 0.5, -0.1, 0.5)))); S0.copy(BIND[I['a' + L]]).sub(BIND[I['c' + L]]).applyQuaternion(c.quaternion).add(c.position);
+    c.quaternion.copy(chest.quaternion).multiply(q1.setFromEuler(e1.set(0, -s * clamp(dir.z * 0.38, -0.2, 0.4), s * clamp((dir.y + 0.35) * 0.32, -0.08, 0.34)))); S0.copy(BIND[I['a' + L]]).sub(BIND[I['c' + L]]).applyQuaternion(c.quaternion).add(c.position);
     // elbows swing over, never snap
     const pole = Zr.copy(this.pole[L].lerp(Zr.set(p[pe], p[pe + 1], p[pe + 2]), 0.4)).applyQuaternion(chest.quaternion); off.set(PALM[0] * -s, PALM[1], PALM[2]);
     if (free >= 1) this.limb(S0, W, ARM, pole, -1, a, e);
-    else { // solve the wrist from the fist: knuckles across the staff, forearm behind it
-      AX.normalize(); this.limb(S0, W, ARM, pole, -1, a, e); let f = this.flip[L]; const lean = T2.set(0, 0, 1).applyQuaternion(e.quaternion).dot(AX) * f; if (lean < -0.35) f = this.flip[L] = -f;
-      const solve = sw => { // elbow swung by `sw` about the reach; returns how strained the wrist is
-        P1.copy(pole).applyAxisAngle(T2.subVectors(GP, S0).normalize(), sw * s * (1 - free)); this.limb(S0, W, ARM, P1, -1, a, e);
-        for (let i = 0; i < 4; i++) { Y.subVectors(J, E).normalize(); D1.copy(Y); T2.copy(AX).multiplyScalar(f); Y.addScaledVector(T2, -Y.dot(T2)).normalize(); const bend = Math.acos(clamp(Y.dot(D1), -1, 1)), give = Math.min(0.42, Math.max(0, bend - 0.6)); X.crossVectors(Y, T2); m4.makeBasis(X, Y, T2); hq.setFromRotationMatrix(m4); if (give > 0) hq.premultiply(q1.setFromAxisAngle(P2.crossVectors(Y, D1).normalize(), give)); W.copy(off).applyQuaternion(hq).negate().add(GP); if (free > 0) W.lerp(T, free); this.limb(S0, W, ARM, P1, -1, a, e); }
-        const bent = Y.set(0, -1, 0).applyQuaternion(hq).angleTo(D1.subVectors(E, J)); return Math.max(0, bent - 0.5) + 0.22 * Math.abs(sw) + E.distanceTo(W) * 20;
-      };
-      let sw = this.swing[L]; const c0 = solve(sw), up = solve(sw + 0.12), dn = solve(sw - 0.12); if (Math.min(up, dn) < c0 - 0.002) sw = this.swing[L] = clamp(sw + (up < dn ? 1 : -1) * (0.07 + Math.min(0.16, c0 * 0.12)) * Math.min(1, (c0 - Math.min(up, dn)) / 0.03), -1.3, 1.3); const now = solve(sw); if (now > 0.6) { f = -f; if (solve(sw) < now - 0.25) this.flip[L] = f; else { f = -f; let best = now - 0.3, to = sw; for (const q of [-1.2, -0.7, -0.2, 0.3, 0.8, 1.3]) { const c = solve(q); if (c < best) { best = c; to = q; } } if (to !== sw) sw = this.swing[L] = sw + clamp(to - sw, -0.3, 0.3); solve(sw); } }
+    else { // the fist can only roll round the wood (`roll`) and the elbow only swing about the reach (`sw`): find the pair that strains the arm least, and glide there from where they were
+      AX.normalize(); UP.set(0, 1, 0).applyQuaternion(chest.quaternion); const dt = this.dt, mem = this.hand[L];
+      HY.copy(mem).applyQuaternion(chest.quaternion); HY.addScaledVector(AX, -HY.dot(AX)); if (HY.lengthSq() < 0.02) { HY.subVectors(S0, GP); HY.addScaledVector(AX, -HY.dot(AX)); } HY.normalize();
+      const fist = (roll, f) => { Y.copy(HY).applyAxisAngle(AX, roll); T2.copy(AX).multiplyScalar(f); X.crossVectors(Y, T2); m4.makeBasis(X, Y, T2); H0.setFromRotationMatrix(m4); hq.copy(H0); wrist(); };
+      const wrist = () => { W.copy(off).applyQuaternion(hq).negate().add(GP); if (free > 0) W.lerp(T, free); };
+      const elbow = sw => { P1.copy(pole).applyAxisAngle(T2.subVectors(GP, S0).normalize(), sw * s * (1 - free)); this.limb(S0, W, ARM, P1, -1, a, e); };
+      const inside = () => { D1.copy(E).sub(chest.position).applyQuaternion(q2.copy(chest.quaternion).invert()); return 10 * Math.max(0, 0.16 - D1.z) * clamp((0.24 - Math.abs(D1.x)) * 10, 0, 1) * clamp((0.36 - Math.abs(D1.y)) * 8, 0, 1) * clamp((D1.z + 0.2) * 8, 0, 1); }; // a wrist has no place in the ribs
+      const strain = sw => { elbow(sw); const bent = Y.set(0, -1, 0).applyQuaternion(hq).angleTo(D1.subVectors(E, J)); return Math.max(0, bent - 0.4) + 0.22 * Math.abs(sw) + E.distanceTo(W) * 20 + Math.max(0, D1.subVectors(J, S0).dot(UP) + 0.03) * LOW + inside(); };
+      const look = f => { let c = 1e9; for (let i = -6; i < 6; i++) { fist(i * Math.PI / 6, f); let q = 1e9; for (let j = -3; j <= 3; j++) q = Math.min(q, strain(j * 0.4)); COST[i + 6] = q += 0.03 * Math.abs(i); if (q < c) { c = q; BEST[0] = i; } } const i = BEST[0] + 6, l = COST[(i + 11) % 12], r = COST[(i + 1) % 12], d = l + r - 2 * c; BEST[0] = (BEST[0] + (d > 1e-5 ? clamp((l - r) / (2 * d), -0.5, 0.5) : 0)) * Math.PI / 6; return c; };
+      let f = this.flip[L]; const c0 = look(f); let to = BEST[0]; if (c0 > 1 && this.turned[L] >= 1 && look(-f) < c0 - 0.8) { to = BEST[0]; f = this.flip[L] = -f; this.turned[L] = 0; }
+      const roll = clamp(to * (1 - Math.exp(-dt * 20)), -dt * 13, dt * 13); fist(roll, f); mem.copy(HY).applyAxisAngle(AX, roll).applyQuaternion(q1.copy(chest.quaternion).invert());
+      let c = 1e9, at = 0; for (let j = -4; j <= 4; j++) { const q = SW[j + 4] = strain(j * 0.3); if (q < c) { c = q; at = j; } } if (at > -4 && at < 4) { const l = SW[at + 3], r = SW[at + 5], d = l + r - 2 * c; if (d > 1e-5) at += clamp((l - r) / (2 * d), -0.5, 0.5); }
+      const sw = this.swing[L] += clamp((at * 0.3 - this.swing[L]) * (1 - Math.exp(-dt * 14)), -dt * 7, dt * 7), u = this.turned[L] = Math.min(1, this.turned[L] + dt / 0.1);
+      if (u < 1) H0.slerp(q2.copy(H0).multiply(q1.set(0, 1, 0, 0)), 1 - u * u * (3 - 2 * u)); // the fist rolls over, never snaps
+      for (let i = 0; i < 8; i++) { hq.copy(H0); if (i) { Y.set(0, -1, 0).applyQuaternion(H0); D1.subVectors(E, J).normalize(); const bend = Y.angleTo(D1), give = Math.max(Math.min(0.42, bend - 0.6), bend - WRIST); GIVE[0] = i > 1 ? GIVE[0] + (Math.max(0, give) - GIVE[0]) * 0.6 : Math.max(0, give); if (GIVE[0] > 0) hq.premultiply(q1.setFromAxisAngle(P2.crossVectors(Y, D1).normalize(), GIVE[0])); } wrist(); elbow(sw); } // a tight wrist lets the wood slant through the fist
+      Y.set(0, -1, 0).applyQuaternion(hq); D1.subVectors(E, J).normalize(); const over = Y.angleTo(D1) - WRIST; if (over > 0) hq.premultiply(q1.setFromAxisAngle(P2.crossVectors(Y, D1).normalize(), over));
     }
-    if (free < 1) { Y.set(0, -1, 0).applyQuaternion(hq); D1.subVectors(E, J).normalize(); const over = Y.angleTo(D1) - WRIST; if (over > 0) hq.premultiply(q1.setFromAxisAngle(P2.crossVectors(Y, D1).normalize(), over)); }
     w.position.copy(E); fq.copy(e.quaternion); if (dead) fq.multiply(q1.setFromAxisAngle(Y.set(0, 1, 0), -s * 0.95)); // the dead reach palms down
     if (free < 1) w.quaternion.copy(hq).slerp(fq, free); else w.quaternion.copy(fq);
     q2.copy(e.quaternion).invert().multiply(w.quaternion); const n = Math.hypot(q2.y, q2.w) || 1; q2.set(0, q2.y / n, 0, q2.w / n); if (q2.w < 0) q2.set(0, -q2.y, 0, -q2.w);
