@@ -14,7 +14,7 @@ function desk(ctx) {
   d.sfx.connect(d.sum); d.amb.connect(d.sfx); d.room.connect(d.wet).connect(d.sfx); d.music.connect(d.duck).connect(d.sum); d.sum.connect(glue).connect(limit).connect(trim); const half = g(0.5); trim.connect(half).connect(top).connect(ctx.destination); return d;
 }
 /** The room everything stands in: seconds of tail, how dark it is, how much of it. */
-const ROOMS = { village: [0.55, 0.30, 0.30], forest: [0.8, 0.18, 0.34], temple: [1.15, 0.36, 0.36], river: [0.7, 0.26, 0.30], cave: [1.9, 0.30, 0.55], snow: [0.5, 0.16, 0.22] };
+const ROOMS = { village: [0.55, 0.30, 0.30], forest: [0.8, 0.18, 0.34], temple: [1.15, 0.36, 0.36], river: [0.7, 0.26, 0.30], cave: [1.9, 0.30, 0.55], snow: [0.5, 0.16, 0.22], desert: [0.5, 0.2, 0.2], harbour: [0.7, 0.26, 0.28], market: [0.75, 0.34, 0.34], forge: [1.5, 0.28, 0.46], sky: [1.3, 0.3, 0.36] };
 function room() {
   const [sec, open, wet] = ROOMS[place], sr = D.ctx.sampleRate, n = Math.floor(sec * 1.2 * sr), b = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: sr });
   for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let y = 0, e = 0; for (let i = Math.floor(0.011 * sr); i < n; i++) { const t = i / sr, k = open * Math.exp(-t * 2.2 / sec); y += (Math.random() * 2 - 1 - y) * k; d[i] = y * Math.exp(-6.9 * t / sec); e += d[i] * d[i]; } const s = 1 / Math.sqrt(e); for (let i = 0; i < n; i++) d[i] *= s; }
@@ -73,8 +73,8 @@ export const heard = {}, tap = { fn: null }, ready = () => !!bank;
 /** Which beds of sound lie under a place at an hour, and how loud. */
 function around() {
   const n = hour === 'night' || hour === 'deep', b = {};
-  if (n) b.night = 0.8; if (hour === 'dusk') b.night = 0.35; if (hour === 'day' || hour === 'dawn') b.birds = 0.8; b.wind = { day: 0.4, dawn: 0.45, dusk: 0.6, night: 0.35, deep: 0.6, mist: 0.8, blood: 1, river: 0.45, cave: 0.18, white: 0.6, storm: 1.15, first: 0.7 }[hour] ?? 0.5;
-  if (place === 'village') { b.river = 0.35; if (hour === 'night') b.fire = 0.9; } if (hour === 'blood') b.fire = 0.5; if (place === 'river') { b.river = 1.1; b.birds = 0.25; } if (place === 'cave') { b.river = 0.1; b.fire = 0.25; } return b;
+  if (n) b.night = 0.8; if (hour === 'dusk') b.night = 0.35; if (hour === 'day' || hour === 'dawn') b.birds = 0.8; b.wind = { day: 0.4, dawn: 0.45, dusk: 0.6, night: 0.35, deep: 0.6, mist: 0.8, blood: 1, river: 0.45, cave: 0.18, white: 0.6, storm: 1.15, first: 0.7, sand: 0.7, dust: 1.2, dune: 0.5, sea: 0.7, tide: 0.6, squall: 1.1, lantern: 0.2, hush: 0.35, ember: 0.4, molten: 0.35, heaven: 0.7, gloam: 0.6, stars: 0.6 }[hour] ?? 0.5;
+  if (place === 'village') { b.river = 0.35; if (hour === 'night') b.fire = 0.9; } if (hour === 'blood') b.fire = 0.5; if (place === 'river') { b.river = 1.1; b.birds = 0.25; } if (place === 'cave') { b.river = 0.1; b.fire = 0.25; } if (place === 'harbour') b.river = 0.8; if (place === 'forge') b.fire = 0.9; if (place === 'market') { b.fire = 0.3; b.night = 0.35; } if (hour === 'dune' || hour === 'tide' || hour === 'stars') b.night = 0.5; if (hour === 'heaven') b.birds = 0.35; return b;
 }
 function beds() {
   if (!D || !bank) return; const want = around(), t = now(), { ctx } = D;

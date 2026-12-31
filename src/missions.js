@@ -10,18 +10,20 @@ import { Kit } from './kit.js';
 import { play } from './audio.js';
 import { clamp, lerp } from './art.js';
 import { NORTH } from './north.js';
+import { FAR } from './far.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a, b) => a + Math.random() * (b - a), G = {}, gone = (o, scene) => { scene.remove(o); };
 const clock = s => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`, far = (g, x, z) => Math.hypot(g.pl.p.x - x, g.pl.p.z - z);
 
-export const CHAPTERS = ['The Burning Village', 'The Bamboo Forest', 'The Mountain Temple', 'The Black River', 'Under the Mountain', 'The White Pass'];
+export const CHAPTERS = ['The Burning Village', 'The Bamboo Forest', 'The Mountain Temple', 'The Black River', 'Under the Mountain', 'The White Pass', 'The Red Desert', 'The Drowned Harbour', 'The Night Market', 'The Fire Mountain', 'The Palace Above the Clouds'];
 /** What stars bring, in order. */
 export const GIFTS = [
   { n: 3, name: 'Strong heart', text: 'More health' }, { n: 6, name: 'Iron staff', text: 'Every blow hits harder' }, { n: 9, name: 'Falling Mountain', text: 'Jump, then strike: a higher leap and a far wider crash' }, { n: 13, name: 'Iron body', text: 'Even more health' },
   { n: 17, name: 'Echo Strike', text: 'The fourth blow runs on through the ground' }, { n: 22, name: 'Golden staff', text: 'Harder still, and chi fills faster' }, { n: 28, name: 'Dragon chi', text: 'Releasing chi heals you' },
   { n: 36, name: 'Winter heart', text: 'More health again' }, { n: 44, name: 'Jade staff', text: 'The hardest blows of all' }, { n: 53, name: 'Second breath', text: 'Once in every mission, you get up again' }, { n: 62, name: 'Quiet mind', text: 'Chi fills twice as fast' },
+  { n: 72, name: 'Desert heart', text: 'The sun gave you more health' }, { n: 82, name: 'Swift feet', text: 'You run faster' }, { n: 93, name: 'Sea staff', text: 'Every blow lands with the weight of a wave' }, { n: 105, name: 'Thunder block', text: 'Turning a blow aside throws back everyone near' }, { n: 118, name: 'Burning staff', text: 'Blows that throw the dead can set them alight' }, { n: 132, name: 'Heart of the sky', text: 'More health than any monk before you' },
 ];
-export const perks = n => ({ hp: n >= 36 ? 180 : n >= 13 ? 150 : n >= 3 ? 125 : 100, dmg: n >= 44 ? 1.5 : n >= 22 ? 1.3 : n >= 6 ? 1.15 : 1, staff: n >= 44 ? 3 : n >= 22 ? 2 : n >= 6 ? 1 : 0, dive: n >= 9, echo: n >= 17, breath: n >= 53, chi: n >= 62 ? 2 : n >= 22 ? 1.4 : 1, mend: n >= 28 ? 35 : 0 });
+export const perks = n => ({ hp: n >= 132 ? 240 : n >= 72 ? 210 : n >= 36 ? 180 : n >= 13 ? 150 : n >= 3 ? 125 : 100, dmg: n >= 93 ? 1.7 : n >= 44 ? 1.5 : n >= 22 ? 1.3 : n >= 6 ? 1.15 : 1, staff: n >= 44 ? 3 : n >= 22 ? 2 : n >= 6 ? 1 : 0, dive: n >= 9, echo: n >= 17, breath: n >= 53, chi: n >= 62 ? 2 : n >= 22 ? 1.4 : 1, mend: n >= 28 ? 35 : 0, speed: n >= 82 ? 1.1 : 1, ring: n >= 105, fire: n >= 118 });
 
 /** A frightened villager who runs along a path and is gone. */
 class Folk {
@@ -138,12 +140,13 @@ export const MISSIONS = [
     (g, s) => { s.n = 0; g.grabs = true; g.tokens = 3; g.world.gateTarget = 1; g.bounds = [-52, -30.4]; return {
       *run() { g.ui.banner('The Hollow Abbot', 'Only the bell can stagger him'); g.ui.goal('Ring the bell, then strike'); g.ui.tip('log'); g.send([['boss', 'boss', 1]], 2); yield () => g.boss; yield () => !g.boss.alive; g.ui.goal(null); yield 3; }, bell(p) { if (p >= 1) s.n++; }, extra: () => s.n >= 4 }; }),
   ...NORTH,
+  ...FAR,
 ];
 const HIDE = { perch: 1, smoke: 1, dig: 1, fly: 1, down: 1, rise: 1 };
 
 /** One attempt at a mission: feeds the game's events to the script above. */
 export class Mission {
-  constructor(i) { this.i = i; this.def = MISSIONS[i]; for (const k of ['contact', 'killed', 'noise', 'strike', 'crash', 'bell', 'fell', 'parried']) this[k] = (g, ...a) => this.h[k]?.(...a); }
+  constructor(i) { this.i = i; this.def = MISSIONS[i]; for (const k of ['contact', 'killed', 'noise', 'strike', 'crash', 'bell', 'fell', 'parried', 'burst']) this[k] = (g, ...a) => this.h[k]?.(...a); }
   place(g) { const [x, z, yaw = Math.PI] = this.def.at; g.pl.p.set(x, 0, z); g.pl.yaw = g.cam.yaw = yaw; this.s = {}; this.it = null; this.w = 0; this.h = this.def.make(g, this.s); }
   begin(g) { g.ui.banner(this.def.title, this.def.sub); }
   step(g, dt) { this.h.tick?.(dt); if (g.ended || g.fin) return; this.it ||= this.h.run(); const w = this.w; if (typeof w === 'number') { if ((this.w -= dt) > 0) return; } else if (!w()) return; const r = this.it.next(); if (r.done) g.win(); else this.w = r.value; }

@@ -108,10 +108,15 @@ function beard() {
   for (const s of [-1, 1]) for (let i = 0; i < 5; i++) { const g = new THREE.SphereGeometry(1, 8, 6); g.scale(0.012, 0.0080, 0.007); g.rotateZ(s * (0.35 - i * 0.16)); g.translate(s * (0.016 + i * 0.0085), 0.114 + 0.005 * Math.sin(i * 0.8), 0.134 - i * i * 0.0013); vcol(g, () => '#eceae2'); parts.push(prop(g, 0.95)); }
   o.add(...parts); return o;
 }
+/** An anchor, for a man who means to stay. */
+function anchor() { const h = new THREE.CylinderGeometry(0.03, 0.035, 1.35, 10); h.translate(0, 0.38, 0); vcol(h, (x, y) => Math.sin(y * 30) > 0.6 ? '#3d3a36' : '#5a5650'); const b = new THREE.TorusGeometry(0.34, 0.045, 8, 22, Math.PI); b.rotateZ(Math.PI); b.translate(0, 1.3, 0); b.rotateX(Math.PI); b.translate(0, 2.35, 0); vcol(b, (x, y, z) => Math.sin(x * 30 + z * 22) > 0.3 ? '#4d5a54' : '#66635c'); const l = [-1, 1].map(s => { const f = new THREE.ConeGeometry(0.1, 0.24, 4); f.translate(s * 0.34, 1.0, 0); vcol(f, () => '#7a7870'); return prop(f, 0.6, 0.4); }), k = new THREE.CylinderGeometry(0.025, 0.025, 0.6, 8); k.rotateZ(Math.PI / 2); k.translate(0, -0.2, 0); vcol(k, () => '#54361f'); return inFist([prop(h, 0.6, 0.4), prop(b, 0.6, 0.4), prop(k, 0.8), ...l]); }
+/** A crown of beaten gold. */
+function crown() { const o = new THREE.Group(), r = new THREE.CylinderGeometry(0.125, 0.115, 0.07, 24, 1, true); vcol(r, () => '#d8a83a'); const l = [prop(r, 0.35, 0.6)]; for (let i = 0; i < 7; i++) { const c = new THREE.ConeGeometry(0.026, 0.13, 5), a = i / 7 * 6.283; c.translate(Math.sin(a) * 0.12, 0.09, Math.cos(a) * 0.12); vcol(c, () => i % 2 ? '#e8c45a' : '#c8922a'); l.push(prop(c, 0.35, 0.6)); } o.add(...l); o.position.set(0, 0.215, 0.01); o.rotation.x = -0.08; return o; }
 /** Clothes and arms that tell the leading figures apart. */
 export function dress(rig, kind) {
   const swap = m => { rig.props[0].visible = false; rig.hold(14, m); }, tint = (skin, cloth) => { rig.mats[0].color.multiply(new THREE.Color(...skin)); rig.mats[1].color.set(1, 1, 1).multiply(new THREE.Color(...cloth)); };
   if (kind === 'ferry') { swap(oar()); const h = strawHat(); h.scale.setScalar(1.15); rig.hold(4, h); tint([0.62, 0.80, 0.78], [0.42, 0.58, 0.60]); } if (kind === 'elder') { swap(maul()); tint([0.86, 0.84, 0.80], [0.50, 0.46, 0.44]); } if (kind === 'younger') tint([0.80, 0.86, 0.92], [0.60, 0.36, 0.32]);
+  if (kind === 'sand') { tint([1.25, 1.0, 0.66], [1.9, 1.35, 0.55]); const c = crown(); c.scale.setScalar(1.12); rig.hold(4, c); } if (kind === 'admiral') { swap(anchor()); const h = strawHat(); h.scale.set(0.95, 1.5, 0.95); rig.hold(4, h); tint([0.55, 0.76, 0.84], [0.34, 0.46, 0.78]); } if (kind === 'puppeteer') tint([1, 1, 1], [2.4, 0.7, 0.7]); if (kind === 'smith') { swap(maul()); tint([1.7, 0.72, 0.42], [0.5, 0.34, 0.3]); } if (kind === 'echo') { tint([0.42, 0.46, 0.95], [0.30, 0.34, 1.25]); rig.setStaff(3); }
   if (kind === 'thief') tint([1, 1, 1], [1.5, 1.25, 1.0]); if (kind === 'master') { tint([0.80, 0.84, 0.92], [0.48, 0.86, 1.9]); rig.hold(4, beard()); rig.setStaff(1); }
 }
 let staffGeo; const looks = [];

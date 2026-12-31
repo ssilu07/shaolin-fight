@@ -5,7 +5,7 @@ import { tread } from './art.js';
 
 const N = 200, V = () => new THREE.Vector3(), O = {}, p = V(), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), n = V(), z = V(), x = V(), m = new THREE.Matrix4(), rnd = (a, b) => a + Math.random() * (b - a);
 /** How each ground takes a print: seconds it lasts, how strong, and the tint it leaves. */
-const SOFT = { snow: [45, 0.75, [0.50, 0.62, 0.80]], village: [25, 0.85, [0.34, 0.28, 0.25]], forest: [25, 0.85, [0.36, 0.33, 0.28]] }, WET = [8, 0.6, [0.32, 0.36, 0.40]];
+const SOFT = { snow: [45, 0.75, [0.50, 0.62, 0.80]], village: [25, 0.85, [0.34, 0.28, 0.25]], forest: [25, 0.85, [0.36, 0.33, 0.28]], desert: [40, 0.8, [0.52, 0.36, 0.24]] }, WET = [8, 0.6, [0.32, 0.36, 0.40]];
 const LYING = { fly: 1, down: 1, dead: 1, perch: 1, dive: 1, under: 1, smoke: 1, dig: 1, sleep: 1, gone: 1, rise: 1 };
 
 export class Tracks {

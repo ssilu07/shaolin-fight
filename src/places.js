@@ -6,6 +6,11 @@ import { forest } from './forest.js';
 import { river } from './river.js';
 import { cave } from './cave.js';
 import { snow } from './snow.js';
+import { desert } from './desert.js';
+import { harbour } from './harbour.js';
+import { market } from './market.js';
+import { forge } from './forge.js';
+import { sky as heaven } from './sky.js';
 import { clamp, zoning, loadMore, weld, veil, squares } from './art.js';
 import { mood as figures } from './fighter.js';
 
@@ -23,7 +28,7 @@ const Temple = {
     if (where === 'top' && P.z < -29) from = [rnd(-3, 3), 0, -9]; return { from, to };
   },
 };
-export const PLACES = { temple: Temple, village, forest, river, cave, snow };
+export const PLACES = { temple: Temple, village, forest, river, cave, snow, desert, harbour, market, forge, sky: heaven };
 export let here = Temple, solids = temple.solids;
 export const ground = (x, z, o) => here.ground(x, z, o), confine = (p, pz, r) => here.confine(p, pz, r), camHits = (x, y, z) => here.camHits(x, y, z);
 
@@ -40,6 +45,19 @@ export const MOODS = {
   white: { sun: '#fff1dc', si: 2.7, top: '#cfdff0', low: '#a9b4c2', hi: 1.75, fog: '#cbd8e4', near: 24, far: 165, sky: '#dfe9f4', fig: [0.40, 1.15, 0.15], haze: 0.62 },
   storm: { sun: '#c9d6e6', si: 1.5, top: '#a4b4c6', low: '#7d8894', hi: 1.7, fog: '#9fb0c0', near: 9, far: 82, sky: '#a9b9c8', fig: [0.34, 1.2, 0.2], haze: 1 },
   first: { sun: '#ffb27e', si: 2.7, top: '#93a5d6', low: '#7d7f98', hi: 1.55, fog: '#c39a96', near: 24, far: 150, sky: '#f2b8a2', fig: [0.26, 1.15, 0.4], dim: 0.8 },
+  sand: { sun: '#ffdca0', si: 3.7, top: '#f0d8b8', low: '#c08050', hi: 1.9, fog: '#e2b07c', near: 26, far: 165, sky: '#f0c89a', fig: [0.40, 1.05, 0.2], haze: 0.7 },
+  dust: { sun: '#e8a868', si: 1.5, top: '#c89a6c', low: '#8a5a38', hi: 1.7, fog: '#b07a4a', near: 3, far: 34, sky: '#b9834f', fig: [0.28, 1.2, 0.3], haze: 1 },
+  dune: { sun: '#b0c0f0', si: 2.3, top: '#8090c8', low: '#6a4c44', hi: 1.7, fog: '#2a2c4a', near: 18, far: 135, sky: '#3a4478', fig: [0.2, 1.3, 0.5], dark: true, haze: 0.5 },
+  sea: { sun: '#ffe2b8', si: 2.7, top: '#b4ccd4', low: '#5f7270', hi: 1.9, fog: '#9fb8bc', near: 18, far: 150, sky: '#b9ccd0', fig: [0.3, 1.1, 0.25], haze: 0.7 },
+  tide: { sun: '#a4bce8', si: 2.0, top: '#7a94bc', low: '#40505a', hi: 1.9, fog: '#1a2b3a', near: 12, far: 105, sky: '#2c4660', fig: [0.2, 1.35, 0.5], dark: true, haze: 0.7 },
+  squall: { sun: '#b8c8cc', si: 1.4, top: '#8fa4aa', low: '#52605f', hi: 1.9, fog: '#66797e', near: 9, far: 85, sky: '#728488', fig: [0.25, 1.25, 0.25], haze: 1 },
+  lantern: { sun: '#93a4dc', si: 1.1, top: '#8878a8', low: '#8a5a40', hi: 2.7, fog: '#241c36', near: 14, far: 105, sky: '#3a2e58', fig: [0.22, 1.35, 0.5], dark: true, haze: 0.7 },
+  hush: { sun: '#a8bce8', si: 1.9, top: '#6c80b0', low: '#4a4450', hi: 1.8, fog: '#1b2436', near: 9, far: 72, sky: '#2b3a58', fig: [0.2, 1.4, 0.5], dark: true, haze: 0.9 },
+  ember: { sun: '#ffb080', si: 2.6, top: '#8a5a58', low: '#a04a2c', hi: 2.8, fog: '#4a201c', near: 16, far: 125, sky: '#7a3a2c', fig: [0.2, 1.3, 0.5], dark: true, haze: 0.9 },
+  molten: { sun: '#ff9a70', si: 2.7, top: '#6a3a44', low: '#b8502a', hi: 3.0, fog: '#2c1016', near: 12, far: 98, sky: '#4a1a1c', fig: [0.18, 1.4, 0.6], dark: true, haze: 1 },
+  heaven: { sun: '#fff0d0', si: 3.2, top: '#d4e6fa', low: '#d8c8c0', hi: 1.8, fog: '#d5e2f0', near: 34, far: 210, sky: '#dcecff', cloud: '#ffffff', fig: [0.42, 1.05, 0.1], haze: 0.45 },
+  gloam: { sun: '#ffa890', si: 2.6, top: '#a898d8', low: '#a87890', hi: 1.8, fog: '#c890a0', near: 26, far: 180, sky: '#e8a0a8', cloud: '#f0b8b0', fig: [0.28, 1.15, 0.4], haze: 0.5 },
+  stars: { sun: '#b8c8ff', si: 2.3, top: '#7a80c8', low: '#4c4a78', hi: 1.9, fog: '#1c2048', near: 22, far: 165, sky: '#2c3478', cloud: '#5a64a0', fig: [0.2, 1.35, 0.5], dark: true, haze: 0.5 },
   blood: { sun: '#ff9c84', si: 1.7, top: '#6a4a70', low: '#543636', hi: 1.5, fog: '#3a1820', near: 20, far: 130, sky: '#7a3038', fig: [0.17, 1.35, 0.6], dark: true },
 };
 export function setMood(name, { scene, sun, hemi, sky }) {
