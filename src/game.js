@@ -20,7 +20,7 @@ const MOVES = { // at = game seconds to frames of the recording; hit = moment of
   s3: { clip: 'thrust', at: [[0, 8], [0.2, 17], [0.3, 20.5], [0.44, 24], [0.7, 34]], hit: 0.19, next: 0.36, end: 0.55, range: 3.1, arc: 1.0, dmg: 15, kb: 5, sfx: 'swing' },
   s4: { film: 'smash', hit: 0.285, next: 0.5, end: 0.66, range: 2.8, arc: 2.2, dmg: 24, kb: 6, up: 5, fling: true, sfx: 'sweep', hitSfx: 'heavy', slam: true },
   kick: { clip: 'kick', at: [[0, 9], [0.17, 17.5], [0.26, 20.5], [0.4, 28], [0.6, 38]], hit: 0.17, next: 0.36, end: 0.48, range: 2.0, arc: 1.7, dmg: 9, kb: 11.5, up: 5.2, fling: true, sfx: 'sweep', hitSfx: 'kick' },
-  spin: { clip: 'spinkick', at: [[0, 8], [0.24, 22], [0.32, 25], [0.5, 34], [0.7, 42]], hit: 0.23, next: 0.42, end: 0.56, range: 2.1, arc: 3.2, dmg: 11, kb: 11.5, up: 5.2, fling: true, sfx: 'sweep', hitSfx: 'kick' },
+  spin: { clip: 'spinkick', at: [[0, 8], [0.24, 22], [0.32, 25], [0.5, 34], [0.7, 42]], hit: 0.27, next: 0.44, end: 0.58, range: 2.1, arc: 3.2, dmg: 11, kb: 11.5, up: 5.2, fling: true, sfx: 'sweep', hitSfx: 'kick' },
   // the moves of the reference film; poses live in film.js
   sweep: { film: 'sweep', hit: 0.23, next: 0.46, end: 0.6, range: 2.75, arc: 3.7, dmg: 13, kb: 2.4, up: 4.9, fling: true, trip: true, sfx: 'sweep', cry: 'kiai' },
   lift: { film: 'lift', hit: 0.21, next: 0.44, end: 0.6, range: 2.8, arc: 1.7, dmg: 20, kb: 12.5, up: 5.6, fling: true, sfx: 'sweep', cry: 'kiaiBig', hitSfx: 'heavy' },
@@ -148,7 +148,7 @@ export class Game {
   /** Which move fits what is in front of him, as he chooses in the film. */
   choose(want, mx, mz) {
     const P = this.pl, dirIn = Math.hypot(mx, mz) > 0.3, ax = dirIn ? mx : Math.sin(P.yaw), az = dirIn ? mz : Math.cos(P.yaw), f = this.target(4.2, ax, az), d = f ? Math.hypot(f.p.x - P.p.x, f.p.z - P.p.z) : 9, n = this.crowd(2.7);
-    if (want === 'kick') { if (P.lastKick > 0 && d < 2) return 'shove'; if (n > 1) return Math.random() < 0.6 ? 'sweep' : 'spin'; return Math.random() < 0.65 ? 'pole' : 'kick'; }
+    if (want === 'kick') return n > 1 ? 'spin' : P.lastKick > 0 && d < 3 ? 'pole' : 'kick'; // always the leg: round through a crowd, and a second kick hangs on the staff
     if (f && (f.state === 'pounce' || (f.state === 'perch' && f.did)) && d < 3.6) return 'spear';
     if (P.rolled > 0) { P.chain = 2; return 'sweep'; }
     if (f && f.state === 'down' && d < 2 && n < 2) return 'stamp';

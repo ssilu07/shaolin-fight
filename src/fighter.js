@@ -13,6 +13,7 @@ const BIND = NAMES.map(n => { const b = MID[n] || SIDE[n[0]]; return V(MID[n] ||
 // The body was modelled with its arms out. Arm bones work in a hanging frame, so their inverse binds include the quarter turn.
 const INVERSE = NAMES.map((n, i) => { const t = new THREE.Matrix4().makeTranslation(-BIND[i].x, -BIND[i].y, -BIND[i].z); return !MID[n] && 'aeth'.includes(n[0]) ? new THREE.Matrix4().makeRotationZ(n[1] === 'L' ? -Math.PI / 2 : Math.PI / 2).multiply(t) : t; });
 const ARM = [0.274, 0.2762], LEG = [0.406, 0.4213], PALM = [0.043, -0.1, 0.01]; // PALM: centre of the closed fist from the wrist
+const FRONT = 0.25, WRIST = 1.35; // how far a fist keeps from the spine, and how far (radians) a wrist may bend
 
 // ---------- assets ----------
 const lib = {}, tex = {}; const BASE = import.meta.env.BASE_URL + 'char/';
@@ -183,6 +184,7 @@ export class Rig {
       };
       let sw = this.swing[L]; const c0 = solve(sw), up = solve(sw + 0.12), dn = solve(sw - 0.12); if (Math.min(up, dn) < c0 - 0.002) sw = this.swing[L] = clamp(sw + (up < dn ? 1 : -1) * (0.07 + Math.min(0.16, c0 * 0.12)) * Math.min(1, (c0 - Math.min(up, dn)) / 0.03), -1.3, 1.3); const now = solve(sw); if (now > 0.6) { f = -f; if (solve(sw) < now - 0.25) this.flip[L] = f; else { f = -f; let best = now - 0.3, to = sw; for (const q of [-1.2, -0.7, -0.2, 0.3, 0.8, 1.3]) { const c = solve(q); if (c < best) { best = c; to = q; } } if (to !== sw) sw = this.swing[L] = sw + clamp(to - sw, -0.3, 0.3); solve(sw); } }
     }
+    if (free < 1) { Y.set(0, -1, 0).applyQuaternion(hq); D1.subVectors(E, J).normalize(); const over = Y.angleTo(D1) - WRIST; if (over > 0) hq.premultiply(q1.setFromAxisAngle(P2.crossVectors(Y, D1).normalize(), over)); }
     w.position.copy(E); fq.copy(e.quaternion); if (dead) fq.multiply(q1.setFromAxisAngle(Y.set(0, 1, 0), -s * 0.95)); // the dead reach palms down
     if (free < 1) w.quaternion.copy(hq).slerp(fq, free); else w.quaternion.copy(fq);
     q2.copy(e.quaternion).invert().multiply(w.quaternion); const n = Math.hypot(q2.y, q2.w) || 1; q2.set(0, q2.y / n, 0, q2.w / n); if (q2.w < 0) q2.set(0, -q2.y, 0, -q2.w);
@@ -197,7 +199,9 @@ export class Rig {
       AX.set(p[50], p[51], p[52]).normalize(); AT.set(p[47], p[48], p[49]);
       for (const e of [p[57] + 1.05, p[57] - 1.05]) { const y = AT.y + AX.y * e; if (y < 0.03 && this.root.visible && AT.y > 0.2) { AX.y = (0.03 - AT.y) / e; const l = Math.hypot(AX.x, AX.z) || 1, r = Math.sqrt(Math.max(0, 1 - AX.y * AX.y)) / l; AX.x *= r; AX.z *= r; } } // the ends rest on the floor, never in it
       this.grip.L = p[54]; this.grip.R = p[53];
-      for (let n = 0; n < 4; n++) for (const [L, g, o] of [['L', 54, 55], ['R', 53, 56]]) if (p[o] < 1) { // keep the staff where both fists can hold it
+      for (let n = 0; n < 4; n++) for (const [L, g, o] of [['L', 54, 55], ['R', 53, 56]]) if (p[o] < 1) { // keep the staff clear of his chest, and where both fists can hold it
+        P1.copy(AT).addScaledVector(AX, p[g]).sub(chest.position).applyQuaternion(q1.copy(chest.quaternion).invert()); const room = Math.sqrt(Math.max(0, FRONT * FRONT - (P1.x / 1.35) ** 2)) - P1.z;
+        if (room > 0) AT.addScaledVector(P2.set(0, 0, 1).applyQuaternion(chest.quaternion), room * (1 - p[o]) * clamp((P1.z + 0.12) * 8, 0, 1) * clamp((0.18 - Math.abs(P1.x)) * 8, 0, 1) * clamp((0.42 - Math.abs(P1.y - 0.05)) * 6, 0, 1));
         P1.copy(BIND[I['a' + L]]).sub(BIND[2]).applyQuaternion(chest.quaternion).add(chest.position); P2.copy(AT).addScaledVector(AX, p[g]).sub(P1); const d = P2.length(), over = d - 0.585; if (over > 0) AT.addScaledVector(P2, -over / d * (1 - p[o]));
       }
       for (const [L, o] of [['L', 55], ['R', 56]]) if (p[o] < 1) { // still out of reach: that hand slides along the wood
