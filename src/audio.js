@@ -33,7 +33,7 @@ export function setIntensity(v) { if ((v > 0) !== (intensity > 0)) { step = 0; b
 export function suspend(on) { if (D) on ? D.ctx.suspend() : D.ctx.resume(); }
 
 // ---------- the bank ----------
-const raw = fetch(import.meta.env.BASE_URL + 'snd/bank.bin?v=3').then(r => { if (!r.ok) throw Error('bank'); return r.arrayBuffer(); }).catch(() => null); let bank = null, tuned = {};
+const raw = fetch(import.meta.env.BASE_URL + 'snd/bank.bin?v=4').then(r => { if (!r.ok) throw Error('bank'); return r.arrayBuffer(); }).catch(() => null); let bank = null, tuned = {};
 /** A clay jar breaking: one dull knock, a spray of cracks, then pieces ticking on the ground. */
 function pot(take) {
   const sr = 32000, n = Math.floor(sr * 0.8), b = new AudioBuffer({ length: n, sampleRate: sr }), d = b.getChannelData(0), ring = (at, amp, f, fall) => { const s = Math.floor(at * sr), p = Math.random() * 6; for (let i = s; i < n; i++) { const t = (i - s) / sr, e = Math.exp(-t * fall); if (e < 0.002) break; d[i] += amp * e * Math.sin(6.283 * f * t + p) * Math.min(1, t * 3000); } };

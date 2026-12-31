@@ -1,7 +1,7 @@
 """Every sound in the game, made from scratch: python build.py -> public/snd/bank.bin (16 bit; each name has its own rate).
-Rules: no recordings used; sounds are stored dry (the game adds one shared room); all takes of a name are matched in loudness;
+Rules: all but the throats (voices/, needs ffmpeg) is computed; sounds are stored dry (the game adds one shared room); all takes of a name are matched in loudness;
 nothing is driven into distortion. The mix itself (how loud, how often) is in src/audio.js."""
-import numpy as np, scipy.signal as sg, json, os, sys
+import numpy as np, scipy.signal as sg, json, os, subprocess, sys
 H = os.path.dirname(os.path.abspath(__file__)); SR = 48000; R = np.random.default_rng(23)
 BANK = {}; RATE = {}; NOTE = {}
 T = lambda d: np.arange(int(d * SR)) / SR
@@ -177,6 +177,21 @@ for j, f in enumerate((1174.7, 1568.0)): add('ring', mix((modes(1.5, [f, f * 1.0
 add('heart', mix((lp(fat(drop(.20, 92, 50, .050, .03), 3), 420), 1, 0), (lp(fat(drop(.18, 110, 62, .036, .03), 3), 480), .62, .19)), 16000, -17, .05)
 for j in range(3): u = R.uniform; add('tick', mix((modes(.07, [900 * u(.97, 1.03), 1880, 3050], [.013, .008, .005], [1, .5, .25]), 1, 0), (nz(.01, 2500, 9000, .0015), .25, 0)), 32000, -23)
 for j in range(3): u = R.uniform; f = 2450 * u(.97, 1.03); add('coin', mix((modes(.5, [f, f * 1.47, f * 2.09, f * 2.56], [.07, .055, .04, .02], [1, .7, .5, .3]), .7, 0), (modes(.5, [f * 1.19, f * 1.75, f * 2.49], [.11, .07, .04], [1, .6, .4]), 1, .062)), 44100, -21, .1)
+# ---------- recorded throats ----------
+# Made with ElevenLabs sound effects (Starter plan, December 2026) and kept in voices/. They take the place of the synthetic throats above, which stay as a fallback.
+# name: loudness, rate, then [file, start, seconds] for each take
+TAKES = dict(
+    kiai=(-17, 44100, [('kiai_a', a, d) for a, d in ((1.14, .34), (2.29, .33), (3.50, .32), (4.12, .20), (5.75, .28), (6.96, .30), (8.09, .28), (8.70, .20))]),
+    kiaiBig=(-17, 44100, [('kiaiBig_1', .16, .72), ('kiaiBig_2', .23, .72), ('kiaiBig_3', .21, .72), ('kiaiBig_4', .14, .74)]),
+    pain=(-17, 44100, [('pain_a', a, d) for a, d in ((.23, .36), (1.49, .30), (2.77, .38), (3.70, .29), (5.19, .32), (6.57, .46))]),
+    strain=(-17, 32000, [('strain_a', 1.71, .34), ('strain_a', 2.77, .60), ('strain_a', 4.37, .62)]), fallen=(-17, 44100, [('fallen_b', 0, 1.9)]),
+    groan=(-19, 32000, [('groan_a', .54, 1.6), ('groan_a', 3.60, 1.45), ('groan_a', 6.41, 1.05), ('groan_a', 8.33, 1.5), ('groan_b', .45, 1.6), ('groan_b', 4.47, 1.5), ('groan_b', 7.89, 1.6)]),
+    shriek=(-18, 32000, [(f'shriek_{i}', 0, .8) for i in (1, 2, 3, 4)]), gasp=(-18, 32000, [('gasp_b', 1.07, .40), ('gasp_b', 1.88, .28), ('gasp_b', 2.75, .36), ('gasp_b', 3.79, .28), ('gasp_a', .85, .28), ('gasp_a', 6.94, .40)]),
+    die=(-18, 32000, [('die_1', 0, 1.15), ('die_2', .15, 1.2), ('die_3', 0, 1.15), ('die_4', 0, 1.25)]), roar=(-15, 32000, [('roar_a', .35, 1.65), ('roar_b', .17, 1.9)]), snarl=(-18, 32000, [('snarl_1', 0, .82), ('snarl_2', 0, .78), ('snarl_3', 0, .82), ('snarl_4', .13, .72)]))
+def recorded(f): r = subprocess.run(['ffmpeg', '-v', 'error', '-i', f'{H}/voices/{f}.mp3', '-ac', '1', '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True, check=True); return np.frombuffer(r.stdout, '<f4').astype(float)
+for name, (level, rate, cuts) in TAKES.items():
+    BANK[name] = []
+    for f, at, d in cuts: x = recorded(f)[max(0, int((at - .012) * SR)):int((at + d) * SR)].copy(); k = int(.005 * SR); x[:k] *= np.linspace(0, 1, k); add(name, hp(x, 70), rate, level, min(.25, d * .3))
 # ---------- pack ----------
 if __name__ == '__main__':
     d = (sys.argv[1] if len(sys.argv) > 1 else H + '/../../public/snd') + '/'; os.makedirs(d, exist_ok=True); head = {}; blob = []; at = 0
