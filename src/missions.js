@@ -7,7 +7,11 @@ import { LANTERNS, SPAN, CLEAR, mid } from './forest.js';
 import { TOP, STAIR } from './world.js';
 import { Cart } from './ox.js';
 import { Kit } from './kit.js';
-import { play } from './audio.js';
+import { play, setIntensity } from './audio.js';
+import { pose } from './poses.js';
+import { Brother, shareOut } from './brothers.js';
+import { Barricade } from './barricade.js';
+import { Secrets } from './secrets.js';
 import { clamp, lerp } from './art.js';
 import { NORTH } from './north.js';
 import { FAR } from './far.js';
@@ -25,9 +29,19 @@ export const GIFTS = [
 ];
 export const perks = n => ({ hp: n >= 132 ? 240 : n >= 72 ? 210 : n >= 36 ? 180 : n >= 13 ? 150 : n >= 3 ? 125 : 100, dmg: n >= 93 ? 1.7 : n >= 44 ? 1.5 : n >= 22 ? 1.3 : n >= 6 ? 1.15 : 1, staff: n >= 44 ? 3 : n >= 22 ? 2 : n >= 6 ? 1 : 0, dive: n >= 9, echo: n >= 17, breath: n >= 53, chi: n >= 62 ? 2 : n >= 22 ? 1.4 : 1, mend: n >= 28 ? 35 : 0, speed: n >= 82 ? 1.1 : 1, ring: n >= 105, fire: n >= 118 });
 
+/** What each leading figure of the first three chapters leaves him: a move he can use from then on. i: the mission. */
+export const LEARNED = [
+  { i: 3, id: 'quake', name: 'The Butcher’s Weight', text: 'Jump, then Kick: come down so hard that the ground breaks' }, { i: 7, id: 'veil', name: 'The Masked Step', text: 'Roll, then Block at once: vanish, and strike from behind' }, { i: 11, id: 'toll', name: 'The Abbot’s Bell', text: 'Your great blow ends in a bell stroke that throws everyone down' },
+];
+export const learned = stars => Object.fromEntries(LEARNED.map(l => [l.id, !!stars[l.i]?.[0]]));
+
+const loose = o => pose({ off: [1, 1], ...o }), RIDE = loose({ hip: [0, 0.5, 0], hr: [0.15, 0, 0], ch: [0.3, 0, 0], hd: [-0.1, 0.35, 0.1], hL: [0.17, 0.12, 0.42], hR: [-0.17, 0.12, 0.42], fL: [0.36, 0.3, 0.42, 0.5], fR: [-0.36, 0.3, 0.42, 0.5] }), COWER = loose({ hip: [0, 0.52, -0.05], hr: [0.2, 0, 0], ch: [0.55, 0, 0], hd: [-0.5, 0, 0.05], hL: [0.1, 0.18, 0.26], hR: [-0.1, 0.18, 0.26], fL: [0.14, 0.08, 0.1, 0.2], fR: [-0.14, 0.08, -0.06, 0.4] });
+
 /** A frightened villager who runs along a path and is gone. */
 class Folk {
-  constructor(scene, seed) { this.scene = scene; this.rig = new Rig('villager', seed); this.p = V(); this.yaw = 0; this.phase = 0; this.path = null; this.rig.root.visible = false; scene.add(this.rig.root); }
+  constructor(scene, seed, size = 1) { this.scene = scene; this.rig = new Rig('villager', seed); this.p = V(); this.yaw = 0; this.phase = 0; this.path = null; this.rig.root.visible = false; this.rig.root.scale.setScalar(size); scene.add(this.rig.root); }
+  /** Kept still in one pose, wherever he is. */
+  hold(p, dt) { this.rig.root.position.copy(this.p); this.rig.turn.rotation.y = this.yaw; this.rig.set(p, dt); }
   go(x, z, path) { this.p.set(x, ground(x, z, G).y, z); this.path = path.slice(); this.rig.root.visible = true; }
   update(dt) {
     if (!this.path) return; const [x, z] = this.path[0], dx = x - this.p.x, dz = z - this.p.z, d = Math.hypot(dx, dz), sp = 4.3; if (d < 0.5) { this.path.shift(); if (!this.path.length) { this.path = null; this.rig.root.visible = false; } return; }
@@ -40,23 +54,47 @@ const M = (chapter, title, sub, place, mood, at, star, tale, shots, make) => ({ 
 export const MISSIONS = [
   M(0, 'First Night', 'Reach the village square', 'village', 'night', [0, 12], 'Land 15 blows in one combo', 'A cursed bell rang on the mountain, and the graves answered. The village below is burning.',
     [{ at: [3, 7, 20], at2: [1.5, 5, 12], to: [0, 2, -14], sec: 4.6, say: 'Three nights ago the old bell rang by itself.' }, { at: [-2.5, 1.1, -8], at2: [-1.5, 1.5, -11], to: [6.5, 2.6, -15], sec: 3.8, say: 'Since then, the dead do not stay in the ground.' }, { at: [1.8, 1.3, 8.6], at2: [1.2, 1.5, 9.4], to: [0, 1.4, 12], sec: 3.4, say: 'One monk came down the road to meet them.' }],
-    (g, s) => { g.world.burn(1); g.tokens = 2; return {
+    (g, s) => { g.world.burn(1); g.tokens = 2; const B = g.bring('butcher'), burst = l => { for (const [x, z] of l) { const f = g.put('walker', x, z, Math.atan2(g.pl.p.x - x, g.pl.p.z - z)); if (!f) continue; f.go('dig', 0.01); f.t = rnd(-0.25, 0.25); f.p.y -= 1.6; g.fx.dust(x, f.p.y + 1.6, z, 12, 1.4, '#7a6248'); g.fx.ring(x, f.p.y + 1.6, z, 1.6, 0.4, '#d8b890'); g.say('stone', { x, z, scale: 1 }, { rate: 0.7 }); } setIntensity(1); play('groan', { far: 5 }); }; return {
       *run() {
-        g.ui.goal('Go up the street'); g.ui.tip('move'); yield () => g.pl.p.z < 5; g.bounds = [-6, 14]; g.ui.goal('Put them down'); g.send([['earth', 'walker', 2]]); yield () => g.clear;
+        // the first half minute: a house comes down beside him, and the ground opens
+        const h = DOORS[1]; g.ui.goal('Go up the street'); g.ui.tip('move'); yield () => g.pl.p.z < 2.4; g.bounds = [-6, 14]; g.cam.gaze = { x: h.x, z: h.z, t: 2.4 }; play('wood', { rate: 0.6 }); g.shake(0.3); yield 0.55; g.world.crash(); play('heavy', { rate: 0.7 }); play('wood', { rate: 0.75, delay: 0.1 }); g.shake(0.5); yield 0.5;
+        play('slam', { rate: 0.7, gain: 1.3 }); play('stone', { rate: 0.8 }); g.shake(0.9); for (let i = 0; i < 26; i++) g.fx.one(h.x + rnd(-0.5, 2.4), rnd(0.2, 2.6), h.z + rnd(-3, 3), rnd(2, 7), rnd(0.5, 4), rnd(-1.5, 1.5), rnd(0.8, 1.7), rnd(0.9, 1.7), i % 2 ? '#4a423c' : '#6d6052', { grow: 2.2, drag: 1.8, al: 0.55 }); for (let i = 0; i < 40; i++) g.fx.one(h.x + rnd(-0.4, 0.8), rnd(0.4, 3), h.z + rnd(-3, 3), rnd(2, 9), rnd(1, 6), rnd(-2, 2), rnd(0.05, 0.13), rnd(0.8, 1.6), i % 3 ? '#ff8a2c' : '#ffd977', { kind: 2, grav: 5, drag: 1, al: 1 }); const v = V(1.4, 1.6, 1.4); for (let i = 0; i < 12; i++) g.world.props.planks.toss(h.x + 0.3, rnd(0.6, 2.4), h.z + rnd(-2.6, 2.6), rnd(1.5, 5.5), rnd(1, 4), rnd(-1, 1), v, i % 2 ? '#3a302a' : '#5b4a40', 9);
+        yield 0.9; g.ui.goal('Put them down'); burst([[-2.3, -2.6], [1.5, -3.2], [-0.4, -5.0]]); g.shake(0.4); yield 0.6; yield () => g.clear;
         g.bounds = [-20, 14]; g.ui.goal('Go up the street'); yield () => g.pl.p.z < -8; g.ui.tip('kick'); g.ui.goal('Put them down'); g.send([['roof', 'walker', 2], ['earth', 'walker', 2]]); yield () => g.clear;
         g.bounds = [-34, 14]; g.ui.goal('Go up the street'); yield () => g.pl.p.z < -22; g.grabs = true; g.ui.tip('hold'); g.ui.goal('Put them down'); g.send([['roof', 'leaper', 2], ['earth', 'walker', 3]]); yield () => g.clear;
         g.bounds = [-61, 14]; g.ui.goal('Reach the square'); yield () => g.pl.p.z < -42; g.heal(30); g.bounds = [-61, -40]; g.ui.goal('Clear the square'); g.tokens = 3; g.send([['earth', 'walker', 4], ['roof', 'leaper', 2]]); yield () => g.clear; g.send([['earth', 'walker', 3], ['behind', 'brute', 1]], 2); yield () => g.clear;
-      }, mark: () => g.clear && !g.ended ? [0, 1.2, Math.max(-46, g.pl.p.z - 12)] : null, extra: () => g.best >= 15 }; }),
+        // someone was watching from the bridge
+        g.ui.goal(null); setIntensity(0); yield 0.8; const f = g.put('butcher', 0, -64.6, 0, { state: 'patrol', route: [[0, -64.6], [0, -84]], leg: 0, pause: -1.9 }) || B; play('roar', { rate: 0.8, far: 12 }); let over = false; g.playCut([{ at: [2.4, 0.75, -59.2], at2: [1.8, 0.8, -60.9], to: [0, 1.6, -64.6], sec: 3.3, say: 'On the bridge stood one the fire did not trouble.' }, { at: [-1.5, 1.4, -60.8], at2: [-1.2, 1.4, -60.2], to: [0, 1.6, -65], to2: [0, 1.3, -68], sec: 3.1, say: 'He looked at the monk as a man looks at meat. Then he went to wait.' }], () => { over = true; }); yield () => over; f.alive = f.used = false; f.state = 'gone'; f.rig.root.visible = false; yield 0.3;
+      }, mark: () => g.clear && !g.ended && g.pl.p.z > -42 && !(g.world.down > 0 && g.kills < 3) ? [0, 1.2, Math.max(-46, g.pl.p.z - 12)] : null, extra: () => g.best >= 15 }; }),
   M(0, 'Trapped', 'Five people are still inside', 'village', 'night', [0, 11], 'Save all five with 45 seconds left', 'The fire is quicker than the dead. Break the doors before the roofs come down.',
     [{ at: [-1, 2.2, -4], at2: [1, 1.8, -7], to: [-7, 1.6, -8], sec: 4.2, say: 'Behind the burning doors, someone is still calling.' }, { at: [2, 6, 13], at2: [0, 4.5, 8], to: [0, 1, -20], sec: 3.8, say: 'Five of them. And very little time.' }],
     (g, s) => {
-      g.world.burn(2); g.grabs = true; s.time = 120; s.saved = 0; const doors = DOORS.filter(d => d.burnt), folk = doors.map((d, i) => new Folk(g.scene, i + 1)); s.next = 4; const goal = () => g.ui.goal(`Break the doors  ${s.saved}/5   ${clock(s.time)}`);
+      g.world.burn(2); g.grabs = true; s.time = 140; s.saved = 0; s.out = 0; s.next = 4; const KEEP = [0, 10.4], doors = DOORS.filter(d => d.burnt), what = ['roof', 'child', 'plain', 'dead', 'barred'], folk = doors.map((d, i) => new Folk(g.scene, what[i] === 'child' ? 4 : i + 1, what[i] === 'child' ? 0.6 : 1)), child = folk[1]; doors.forEach((d, i) => { d.kind = what[i]; d.folk = folk[i]; if (d.kind === 'barred') d.hp = 5; });
+      const goal = () => g.ui.goal(child.mode === 'ride' ? `Carry the child back down the street   ${clock(s.time)}` : child.mode === 'wait' && s.saved >= 4 ? `Pick the child up   ${clock(s.time)}` : `Break the doors  ${s.saved}/5   ${clock(s.time)}`), run = d => d.folk.go(d.folk.p.x || d.x + d.s, d.folk.p.x ? d.folk.p.z : d.z, [[d.x - d.s * 1.6, d.z], [d.s * 1.5, d.z + 3], [d.s * 0.8, 12], [0, 25]]);
+      const safe = () => { s.saved++; g.ui.pop(s.saved < 5 ? 'Run!' : 'All five'); play('good'); g.heal(8); }, more = () => { if (++s.out < 5) g.send([['earth', 'walker', 2], ...(s.out > 2 ? [['roof', 'leaper', 1]] : [])]); };
+      const kid = dt => { // on his back until something hits him
+        const P = g.pl, c = child; if (c.mode === 'ride') { if (['hurt', 'held', 'dead'].includes(P.state)) { c.mode = 'wait'; P.burden = 1; c.sore = 0.8; c.p.set(P.p.x - Math.sin(P.yaw) * 0.5, P.p.y, P.p.z - Math.cos(P.yaw) * 0.5); g.ui.pop('The child fell'); g.say('gasp', { ...c.p, scale: 1 }, { rate: 1.6, gain: 1.4 }); } else if (Math.hypot(P.p.x - KEEP[0], P.p.z - KEEP[1]) < 2) { c.mode = null; P.burden = 1; c.go(P.p.x, P.p.z, [[0, 13], [0, 25]]); safe(); } }
+        else if (c.mode === 'wait' && (c.sore = (c.sore || 0) - dt) <= 0 && far(g, c.p.x, c.p.z) < 1.1 && !P.air && P.state === 'move' && !P.load) { c.mode = 'ride'; P.burden = 0.84; c.rig.blend(0.2); g.ui.pop('Hold on'); g.say('cloth', P.p); g.ui.tip('child'); }
+        if (c.mode === 'ride') { const r = P.state === 'dodge' ? 0.05 : 0.24, a = P.yaw + P.spin; c.p.set(P.p.x - Math.sin(a) * r, P.p.y + (P.state === 'dodge' ? 0.25 : 0.62), P.p.z - Math.cos(a) * r); c.yaw = a; c.hold(RIDE, dt); } else if (c.mode === 'wait') { c.yaw = Math.atan2(P.p.x - c.p.x, P.p.z - c.p.z); c.hold(COWER, dt); if ((c.cry = (c.cry || 0) - dt) <= 0) { c.cry = 2.4; g.say('gasp', { ...c.p, scale: 1 }, { rate: 1.6 }); } }
+      };
+      const open = d => {
+        d.open = true; if (d.kind === 'child') { child.p.set(d.x - d.s * 0.9, 0, d.z); child.p.y = ground(child.p.x, child.p.z, G).y; child.mode = 'wait'; child.rig.root.visible = true; g.ui.pop('A child!'); more(); return; }
+        if (d.kind === 'dead') { g.ui.pop('Not him!'); play('shriek'); g.shake(0.3); d.f = g.put('brute', d.x - d.s * 0.7, d.z, -d.s * Math.PI / 2, { cool: 0.1 }); if (d.f) d.f.go('wind', 0.01); else { run(d); safe(); } more(); return; }
+        run(d); safe(); more(); if (d.kind === 'roof') { s.fall = 1.9; g.ui.pop('The roof! Get back!'); play('wood', { rate: 0.6 }); g.shake(0.3); }
+      };
       return {
         *run() { g.ui.tip('door'); g.send([['ahead', 'walker', 2]]); yield () => s.saved >= 5; g.ui.goal('Everyone is out'); yield 1.6; },
-        tick(dt) { folk.forEach(f => f.update(dt)); if (s.saved >= 5) return; s.time -= dt; goal(); if (s.time <= 0) return g.fail('The roofs came down. Be quicker, and leave the dead behind you.'); s.next -= dt; if (s.next <= 0 && g.alive < 4) { s.next = 7; g.load([[Math.random() < 0.5 ? 'roof' : 'earth', Math.random() < 0.3 ? 'leaper' : 'walker', 2]]); } const d = doors.find(q => !q.open && far(g, q.x, q.z) < 7); if (d && (s.cry = (s.cry || 0) - dt) <= 0) { s.cry = 2.6; g.say('gasp', { x: d.x, z: d.z, scale: 1 }, { gain: 1.5, rate: 1.25 }); } },
+        tick(dt) {
+          folk.forEach(f => f.update(dt)); kid(dt); const D = doors[0], P = g.pl; if (s.fall > 0) { if (Math.random() < dt * 20) g.fx.one(D.x + rnd(-0.4, 0.8), 2.8, D.z + rnd(-2, 2), rnd(0, 1.5), -1, 0, rnd(0.05, 0.12), 0.9, '#ff8a2c', { kind: 2, grav: 6, al: 1 }); if ((s.fall -= dt) <= 0) { g.world.crash(); play('heavy', { rate: 0.7 }); } }
+          if (g.world.down >= 0.5 && !s.fell) { s.fell = true; play('slam', { rate: 0.7, gain: 1.3 }); g.shake(0.8); for (let i = 0; i < 24; i++) g.fx.one(D.x + rnd(-0.4, 1.6), rnd(0.2, 2.4), D.z + rnd(-2.6, 2.6), rnd(1, 5), rnd(0.5, 3), rnd(-1, 1), rnd(0.8, 1.6), rnd(0.8, 1.5), i % 2 ? '#4a423c' : '#6d6052', { grow: 2.2, drag: 1.8, al: 0.55 }); const v = V(1.4, 1.6, 1.4); for (let i = 0; i < 10; i++) g.world.props.planks.toss(D.x + 0.3, rnd(0.6, 2.2), D.z + rnd(-2.4, 2.4), rnd(1, 4), rnd(1, 3), rnd(-1, 1), v, '#4a3c33', 9); if (P.p.x < -2.9 && Math.abs(P.p.z - D.z) < 3.4) g.hurt(20, { x: D.x, z: D.z }, { kb: 9 }); for (const f of g.foes) if (f.alive && !HIDE[f.state] && f.p.x < -2.7 && Math.abs(f.p.z - D.z) < 3.4) g.strike(f, 60, 1, 0, 7, { fling: true, up: 4, noChi: true, big: true }); }
+          const H = doors[3]; if (H.f && !H.f.alive) { H.f = null; run(H); safe(); }
+          if (s.saved >= 5) return; s.time -= dt; goal(); if (s.time <= 0) return g.fail('The roofs came down. Be quicker, and leave the dead behind you.'); s.next -= dt; if (s.next <= 0 && g.alive < 4) { s.next = 7; g.load([[Math.random() < 0.5 ? 'roof' : 'earth', Math.random() < 0.3 ? 'leaper' : 'walker', 2]]); }
+          const d = doors.find(q => !q.open && far(g, q.x, q.z) < 7); if (d && (s.cry = (s.cry || 0) - dt) <= 0) { s.cry = 2.6; if (d.kind === 'dead') g.say('groan', { x: d.x, z: d.z, scale: 1 }, { gain: 1.4, rate: 1.2 }); else g.say('gasp', { x: d.x, z: d.z, scale: 1 }, { gain: 1.5, rate: d.kind === 'child' ? 1.6 : 1.25 }); if (d.kind === 'barred' && !s.told) { s.told = true; g.ui.tip('barred'); } }
+        },
+        after(dt) { folk.forEach(f => f.update(dt)); kid(dt); },
         contact(m, fx, fz) {
-          let n = 0; for (const d of doors) { if (d.open || far(g, d.x, d.z) > Math.max(2, m.range - 0.3) || (d.x - g.pl.p.x) * fx + (d.z - g.pl.p.z) * fz < 0.25) continue; n++; g.fx.wood(d.x - d.s * 0.2, 0.4, d.z); play('wood'); play('heavy'); g.shake(0.25); if ((d.hp -= m.dmg / 14) > 0) continue; d.open = true; const f = folk[s.saved++]; f.go(d.x + d.s * 1.0, d.z, [[d.x - d.s * 1.6, d.z], [d.s * 1.5, d.z + 3], [d.s * 0.8, 12], [0, 25]]); f.yaw = -d.s * Math.PI / 2; g.ui.pop(s.saved < 5 ? 'Run!' : 'All five'); play('good'); g.heal(8); if (s.saved < 5) g.send([['earth', 'walker', 2], ...(s.saved > 2 ? [['roof', 'leaper', 1]] : [])]); } return n; },
-        mark() { const l = doors.filter(d => !d.open).sort((a, b) => far(g, a.x, a.z) - far(g, b.x, b.z)); return l[0] ? [l[0].x, 1.4, l[0].z] : null; }, leave() { folk.forEach(f => gone(f.rig.root, g.scene)); }, extra: () => s.time >= 45 };
+          let n = 0; for (const d of doors) { if (d.open || far(g, d.x, d.z) > Math.max(2, m.range - 0.3) || (d.x - g.pl.p.x) * fx + (d.z - g.pl.p.z) * fz < 0.25) continue; n++; g.fx.wood(d.x - d.s * 0.2, 0.4, d.z); play('wood'); play('heavy'); g.shake(0.25); const foot = m.kick || m.up === 5.2; if ((d.hp -= d.kind === 'barred' ? (foot ? 2.6 : 0.6) : m.dmg / 14) <= 0) open(d); } return n; },
+        mark() { if (child.mode === 'ride') return [KEEP[0], 1.2, KEEP[1]]; const l = [...doors.filter(d => !d.open), ...(child.mode === 'wait' ? [child.p] : [])].sort((a, b) => far(g, a.x, a.z) - far(g, b.x, b.z)); return l[0] ? [l[0].x, 1.4, l[0].z] : null; }, leave() { folk.forEach(f => gone(f.rig.root, g.scene)); g.pl.burden = 1; }, extra: () => s.time >= 45 };
     }),
   M(0, 'The Ox Cart', 'Bring it over the bridge', 'village', 'dawn', [2.6, 9.5], 'Keep the cart above 70% health', 'The last families leave at dawn, on one cart, behind one tired ox.',
     [{ at: [4.6, 1.5, 1.5], at2: [3.6, 1.3, 3.2], to: [0, 1.2, 7], sec: 4.2, say: 'At first light the last cart was loaded.' }, { at: [7, 5, -60], at2: [5, 4, -62], to: [0, 0.5, -72], sec: 3.6, say: 'Over the river they would be safe. If they got that far.' }],
@@ -111,18 +149,31 @@ export const MISSIONS = [
 
   M(2, 'The Courtyard', 'They come from every side', 'temple', 'dusk', [0, 6], 'Knock 3 dead into the pond', 'Home. The gate hangs open, and nobody has swept the courtyard.',
     [{ at: [9, 6, 14], at2: [5, 4.5, 11], to: [0, 1.5, -8], sec: 4.4, say: 'The temple where he learned to walk.' }, { at: [6, 1.2, -3], at2: [6.6, 1.4, -4], to: [10.4, 0, -7.5], sec: 3.2, say: 'He would take it back stone by stone.' }],
-    (g, s) => { g.grabs = true; g.world.gateTarget = 1; g.bounds = [-11.6, 14.6]; return {
-      *run() { g.ui.goal('Retake the courtyard'); g.ui.tip('pond'); g.tokens = 3; g.send([['wall', 'walker', 4], ['wall', 'leaper', 1]]); yield () => g.clear; g.tokens = 4; g.send([['gate', 'walker', 3], ['gate', 'archer', 1], ['wall', 'leaper', 2], ['gate', 'brute', 1]]); yield () => g.clear; g.heal(20); g.send([['top', 'walker', 2], ['gate', 'walker', 2], ['gate', 'shield', 1], ['wall', 'bomber', 1], ['wall', 'leaper', 2]], 2); yield () => g.clear; g.send([['gate', 'brute', 1], ['top', 'brute', 1], ['wall', 'walker', 3], ['wall', 'leaper', 2]], 2); yield () => g.clear; }, extra: () => g.ringouts >= 3 }; }),
+    (g, s) => { g.grabs = true; g.world.gateTarget = 1; g.bounds = [-11.6, 14.6]; const all = [[-7.6, -4.6, 0.7], [7.4, 1.4, -1.2], [-6.4, 5.2, 1.9]].map(([x, z, yaw], i) => new Brother(g, i + 1, x, z, yaw)), left = () => all.filter(b => b.tied).length, mates = dt => { for (const b of all) b.update(dt, all); }, goal = t => g.ui.goal(left() ? `Cut your brothers loose  ${3 - left()}/3` : t); return {
+      *run() {
+        g.ui.tip('brothers'); g.tokens = 3; g.send([['wall', 'walker', 4], ['wall', 'leaper', 1]]); yield () => g.clear; g.tokens = 4; g.send([['gate', 'walker', 3], ['gate', 'archer', 1], ['wall', 'leaper', 2], ['gate', 'brute', 1]]); yield () => g.clear; yield () => !left(); g.heal(20); g.ui.banner('Four against the gate', 'Your brothers fight beside you'); yield 1.2;
+        g.tokens = 5; g.send([['top', 'walker', 3], ['gate', 'walker', 3], ['gate', 'shield', 1], ['wall', 'bomber', 1], ['wall', 'leaper', 3]], 2); yield () => g.clear; g.send([['gate', 'brute', 2], ['top', 'brute', 1], ['wall', 'walker', 5], ['wall', 'leaper', 2]], 2); yield () => g.clear; g.ui.goal('The courtyard is theirs again'); yield 1.4; },
+      tick(dt) { mates(dt); shareOut(g, all); if (!(g.clear && !left() && g.kills > 14)) goal('Retake the courtyard'); }, idle: mates, after: mates, contact(m, fx, fz) { let n = 0; for (const b of all) n += b.struck(g.pl.p, fx, fz, m.range); return n; },
+      bot() { const b = all.filter(b => b.tied).sort((a, c) => far(g, a.p.x, a.p.z) - far(g, c.p.x, c.p.z))[0]; return b && g.alive < 3 ? [b.p.x, b.p.z, 'hit'] : null; }, mark() { const b = all.filter(b => b.tied).sort((a, c) => far(g, a.p.x, a.p.z) - far(g, c.p.x, c.p.z))[0]; return b ? [b.p.x, b.p.y + 1.7, b.p.z] : null; }, leave() { all.forEach(b => b.leave()); }, extra: () => g.ringouts >= 3 }; }),
   M(2, 'Hold the Gate', 'Two minutes', 'temple', 'dusk', [0, 6.5], 'Let not one of them inside', 'The young monks are carrying the scrolls out. They need two minutes.',
     [{ at: [3, 2.2, 7], at2: [1.6, 2, 9], to: [0, 1.6, 17], sec: 4, say: 'The gate would not close.' }, { at: [2.6, 3.2, -16], at2: [1.6, 2.6, -13.5], to: [0, 1, 8], sec: 3.4, say: 'So he stood in it.' }],
     (g, s) => {
-      g.world.gateTarget = 1; g.tokens = 4; g.grabs = true; s.time = 120; s.leak = 0; s.next = 0.5; const aim = { p: V(0, TOP, -33), r: 0, hurt() {} }; g.bounds = [-11.6, 14.6];
+      g.world.gateTarget = 1; g.tokens = 4; g.grabs = true; s.time = 120; s.leak = 0; s.next = 0.5; const aim = { p: V(0, TOP, -33), r: 0, hurt() {} }, walls = [-3.3, 0, 3.3].map((x, i) => new Barricade(g, x, 9.2, 21 + i)); g.bounds = [-11.6, 14.6];
+      const LULL = [[120, 111], [84, 74], [48, 38]], calm = () => LULL.some(([a, b]) => s.time <= a && s.time > b), last = () => s.time <= 20, raid = (k, n) => ['gate', k, n], bare = () => walls.filter(b => !b.up).sort((a, b) => far(g, a.p.x, a.p.z) - far(g, b.p.x, b.p.z))[0];
       return {
         *run() { g.ui.tip('gate'); play('gate'); yield () => s.time <= 0; g.ui.goal('The scrolls are safe'); yield 0.4; },
         tick(dt) {
-          s.time -= dt; const u = 1 - s.time / 120; g.ui.goal(`Hold the gate  ${clock(s.time)}   Let in ${s.leak}/3`); s.next -= dt; if (s.next <= 0 && s.time > 5 && g.alive < 9) { s.next = lerp(7.4, 5, u); const k = u > 0.45 && Math.random() < 0.3 ? 'brute' : 'walker'; g.load([['gate', 'walker', 1 + (u > 0.5 ? 1 : 0)], ['gate', Math.random() < 0.4 ? 'leaper' : 'walker', 1]], { aim, run: true }); g.load([['gate', k, 1]]); g.say('groan', { x: 0, z: 16, scale: 1 }); }
-          for (const f of g.foes) if (f.alive && f.run) { if (f.mad > 0) f.mad = Math.min(f.mad, 1.6); if (!f.in && f.p.z < -13) { f.in = true; s.leak++; g.ui.pop('One got inside'); play('hurt'); if (s.leak >= 3) g.fail('Three of them reached the scrolls. Stay between the gate and the stairs.'); } if (f.in && f.p.z < -29) { f.alive = f.used = false; f.rig.root.visible = false; } } else if (f.in) f.in = false; },
-        mark: () => { const f = g.foes.filter(f => f.alive && f.run && !f.in && f.p.z < 9).sort((a, b) => a.p.z - b.p.z)[0]; return f ? [f.p.x, f.p.y + 1.2, f.p.z] : null; }, extra: () => s.leak === 0 };
+          if (s.time <= 0) return; s.time -= dt; const u = 1 - s.time / 120, quiet = calm(); g.ui.goal(`${quiet && bare() ? 'Raise the barricades' : last() ? 'Do not let go' : 'Hold the gate'}  ${clock(s.time)}   Let in ${s.leak}/3`); let k = 0; for (const b of walls) { k = Math.max(k, b.build(dt)); b.update(dt); } g.ui.bar(k > 0 ? 'Raising the barricade' : null, k);
+          if (quiet !== s.quiet) { s.quiet = quiet; if (quiet) { g.ui.banner(s.time > 100 ? 'They are coming' : 'A moment’s quiet', 'Stand by the timber to raise it'); s.next = 0; } else { play('roar', { gain: 0.6, far: 14 }); setIntensity(1); } }
+          if (last() && !s.all) { s.all = true; s.next = 0.6; g.tokens = 5; g.heal(25); g.ui.banner('All of them', 'Twenty seconds'); play('gong', { rate: 0.7 }); play('roar'); g.shake(0.6); setIntensity(2); }
+          s.next -= dt; if (!quiet && s.next <= 0 && s.time > 3 && g.alive < (s.all ? 10 : 9)) { const o = { aim, run: true, raid: true }, z = Math.random(); g.say('groan', { x: 0, z: 16, scale: 1 });
+            if (s.all) { s.next = 2.6; g.load([raid('walker', 2), raid(z < 0.35 ? 'brute' : z < 0.6 ? 'bomber' : 'leaper', 1)], o); } else { s.next = lerp(5.8, 4.2, u); g.load([raid('walker', 1 + (u > 0.5 ? 1 : 0)), raid(z < 0.4 ? 'leaper' : 'walker', 1)], o); g.load([raid(u > 0.45 && Math.random() < 0.3 ? 'brute' : 'walker', 1)]); } }
+          for (const f of g.foes) if (f.alive && f.raid) {
+            if (f.mad > 0) f.mad = Math.min(f.mad, 1.6); const b = f.in || f.p.z < 8.4 ? null : walls.filter(b => b.up).sort((a, b) => Math.abs(a.p.x - f.p.x) - Math.abs(b.p.x - f.p.x))[0]; f.aim = b || aim; f.run = !b; // whatever stands in the way comes down first
+            if (!f.in && f.p.z < -13) { f.in = true; s.leak++; g.ui.pop('One got inside'); play('hurt'); if (s.leak >= 3) g.fail('Three of them reached the scrolls. Stay between the gate and the stairs.'); } if (f.in && f.p.z < -29) { f.alive = f.used = false; f.rig.root.visible = false; } }
+        },
+        burst(p) { for (const b of walls) if (b.up && Math.hypot(b.p.x - p.x, b.p.z - p.z) < 3) b.hurt(60); }, bot() { const b = calm() && bare(); return b ? [b.p.x, b.p.z - 1.1] : null; },
+        mark: () => { const b = calm() && bare(); if (b) return [b.p.x, 1.4, b.p.z]; const f = g.foes.filter(f => f.alive && f.run && !f.in && f.p.z < 9).sort((a, b) => a.p.z - b.p.z)[0]; return f ? [f.p.x, f.p.y + 1.2, f.p.z] : null; }, leave() { walls.forEach(b => b.leave()); g.ui.bar(null); }, extra: () => s.leak === 0 };
     }),
   M(2, 'The Great Stairs', 'Mind the stones', 'temple', 'dusk', [0, -8], 'Never be hit by a boulder', 'Two hundred steps. Something heavy is waiting at the top of them.',
     [{ at: [3, 0.8, -7], at2: [2, 1.0, -9.5], to: [0, 7, -28], sec: 4.2, say: 'The stairs had never seemed so long.' }, { at: [4, TOP + 2.2, -34], at2: [3, TOP + 1.8, -33], to: [0, TOP - 3, -22], sec: 3.4, say: 'Up there, they were pushing the old stones loose.' }],
@@ -146,13 +197,13 @@ const HIDE = { perch: 1, smoke: 1, dig: 1, fly: 1, down: 1, rise: 1 };
 
 /** One attempt at a mission: feeds the game's events to the script above. */
 export class Mission {
-  constructor(i) { this.i = i; this.def = MISSIONS[i]; for (const k of ['contact', 'killed', 'noise', 'strike', 'crash', 'bell', 'fell', 'parried', 'burst']) this[k] = (g, ...a) => this.h[k]?.(...a); }
-  place(g) { const [x, z, yaw = Math.PI] = this.def.at; g.pl.p.set(x, 0, z); g.pl.yaw = g.cam.yaw = yaw; this.s = {}; this.it = null; this.w = 0; this.h = this.def.make(g, this.s); }
+  constructor(i) { this.i = i; this.def = MISSIONS[i]; for (const k of ['contact', 'killed', 'noise', 'strike', 'crash', 'bell', 'fell', 'parried', 'burst']) this[k] = (g, ...a) => this.h[k]?.(...a); this.contact = (g, ...a) => (this.h.contact?.(...a) || 0) + (this.hidden?.contact(...a) || 0); }
+  place(g) { const [x, z, yaw = Math.PI] = this.def.at; g.pl.p.set(x, 0, z); g.pl.yaw = g.cam.yaw = yaw; this.s = {}; this.it = null; this.w = 0; this.h = this.def.make(g, this.s); this.hidden = new Secrets(g, this.i); }
   begin(g) { g.ui.banner(this.def.title, this.def.sub); }
-  step(g, dt) { this.h.tick?.(dt); if (g.ended || g.fin) return; this.it ||= this.h.run(); const w = this.w; if (typeof w === 'number') { if ((this.w -= dt) > 0) return; } else if (!w()) return; const r = this.it.next(); if (r.done) g.win(); else this.w = r.value; }
+  step(g, dt) { this.h.tick?.(dt); this.hidden?.update(dt); if (g.ended || g.fin) return; this.it ||= this.h.run(); const w = this.w; if (typeof w === 'number') { if ((this.w -= dt) > 0) return; } else if (!w()) return; const r = this.it.next(); if (r.done) g.win(); else this.w = r.value; }
   idle(g, dt) { this.h.idle?.(dt); }
   mark(g) { return g.ended || g.cut ? null : this.h.mark?.() || null; }
-  leave() { this.h?.leave?.(); }
+  leave() { this.h?.leave?.(); this.hidden?.leave(); }
   /** Which stars this attempt earned. */
   stars(g) { return [1, g.pl.hp >= g.pl.max / 2 ? 1 : 0, this.h.extra() ? 1 : 0]; }
   get asks() { return ['Complete the mission', 'Finish with half your health or more', this.def.star]; }

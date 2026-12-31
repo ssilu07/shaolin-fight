@@ -15,14 +15,16 @@ import { loadWorld } from './art.js';
 import { loadCharacters } from './fighter.js';
 import { bindInput, input } from './input.js';
 import { enter, setMood, here } from './places.js';
-import { Mission, MISSIONS, CHAPTERS, GIFTS, perks } from './missions.js';
+import { Mission, MISSIONS, CHAPTERS, GIFTS, LEARNED, learned, perks } from './missions.js';
+import { SECRETS } from './secrets.js';
 import { loadOx } from './ox.js';
 import { drawMap, PAGES, pageOf } from './map.js';
 import * as audio from './audio.js';
 
 const $ = id => document.getElementById(id), KEY = 'last-bell';
 const phone = matchMedia('(pointer: coarse)').matches; if (phone) { input.touch = true; document.body.classList.add('touch'); }
-const save = Object.assign({ q: 1, hard: 1, sfx: 0.8, music: 0.5, sens: 1, buzz: 1, best: 0, wave: 0, tips: {}, stars: {}, v: 2 }, (() => { try { const o = JSON.parse(localStorage.getItem(KEY)) || {}; if (o.v !== 2) { delete o.q; o.v = 2; } return o; } catch { return {}; } })());
+const save = Object.assign({ q: 1, hard: 1, sfx: 0.8, music: 0.5, sens: 1, buzz: 1, best: 0, wave: 0, tips: {}, stars: {}, secrets: {}, v: 2 }, (() => { try { const o = JSON.parse(localStorage.getItem(KEY)) || {}; if (o.v !== 2) { delete o.q; o.v = 2; } return o; } catch { return {}; } })());
+const ones = n => { let k = 0; for (; n; n >>= 1) k += n & 1; return k; };
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
@@ -61,6 +63,8 @@ let hand = 'Block'; const TIPS = { lift: ['Jars and logs can be thrown. Press Q 
   cheer: ['Long combos, blocks and throws win the crowd. Standing still loses it.'], fire: ['Kick and throw the dead through the fires.'], watch: ['Stay out of the red light. Running and rolling make noise.'], singer: ['She follows you, and stops when the dead come close. Do not go too far ahead.'], puppet: ['Break all his puppets and he falls open. Then strike him.'],
   ash: ['Do not stop. Hit the slag walls to break through.'], floor: ['When the floor glows, stand on one of the grey stones.'], heart: ['Jump over each ring. After the last beat it rests: strike the anvil then.'], debts: ['Lead the Butcher into stone, and watch your back when the Masked One vanishes.'], smith: ['His iron skin turns blows aside. Stand behind a water vat and let him charge into it.'],
   light9: ['You jump much higher here. Stand under a light and jump.'], turn: ['Block just before a blow lands. Only then can he be hurt.'], forty: ['Your chi keeps filling. Use your great blows as often as you can.'], four: ['You know each of them. The second falls sooner than the first time.'], pieces: ['Walk to a piece to pick it up. Being hit makes you drop it.'], echo: ['It fights the way the First Monk did. Slip its last blow, and it stands open. Jump over the rings.'],
+  child: ['Carry the child back to where you came in. A blow makes you drop it.'], barred: ['This door is barred. Kick it in with K or the right button.', 'This door is barred. Kick it in.'], brothers: ['Your brothers are tied to the posts. Strike the ropes, and they will fight beside you.'],
+  quake: ['The Butcher’s Weight: jump with Space, then kick in the air.', 'The Butcher’s Weight: tap Jump, then Kick in the air.'], veil: ['The Masked Step: roll with Shift, then press Q at once.', 'The Masked Step: tap Roll, then Block at once.'], toll: ['The Abbot’s Bell: release your chi with E, and its last turn throws everyone down.', 'The Abbot’s Bell: tap Chi when it is full, and its last turn throws everyone down.'],
   log: ['Hit the hanging log. It smashes whatever is in front, then rings the bell.'] };
 const ui = {
   hud(g) { const P = g.pl; $('hp').style.setProperty('--v', P.hp / P.max); $('hp').style.width = Math.round(Math.min(180, P.max * 0.8 + 20)) + '%'; $('hp').classList.toggle('low', P.hp < P.max * 0.3); $('chi').style.setProperty('--v', P.chi / 100); document.body.classList.toggle('ready', P.chi >= 100); $('score').textContent = g.score.toLocaleString('en'); const c = $('combo'); c.classList.toggle('on', P.combo > 1); if (P.combo > 1 && c.dataset.n !== String(P.combo)) { c.dataset.n = P.combo; c.firstElementChild.textContent = P.combo; c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); } },
@@ -87,7 +91,10 @@ const ui = {
   /** A deed that a daily challenge may be counting. Training does not count. */
   count(id, n) { if (id === 'wave' ? game.mode === 'endless' : state === 'play' && !game.mission?.lesson) daily.count(id, n); },
   /** Said once in a lifetime: how to deal with each new kind of enemy, and that blows can be turned. */
-  meet(k) { if (save.tips[k]) return; save.tips[k] = 1; store(); ui.tip(k); }, hurtBy() { if (!game.mission?.lesson && (save.tips.blows = (save.tips.blows || 0) + 1) >= 3) ui.meet('guard'); }, parried() { save.tips.guard = 1; ui.count('parry'); },
+  meet(k) { if (save.tips[k]) return false; save.tips[k] = 1; store(); ui.tip(k); return true; }, hurtBy() { if (!game.mission?.lesson && (save.tips.blows = (save.tips.blows || 0) + 1) >= 3) ui.meet('guard'); }, parried() { save.tips.guard = 1; ui.count('parry'); },
+  /** What he has found on the road: one bit for each secret of a mission. */
+  found: i => save.secrets[i] || 0,
+  secret(i, j, s) { save.secrets[i] = (save.secrets[i] || 0) | (1 << j); save.coins += s.pay; store(); audio.play('paid', { delay: 0.35 }); ui.pop(`Secret ${ones(save.secrets[i])}/${SECRETS[i].length}   +${s.pay} coins`); if (s.say) { $('tip').textContent = `“${s.say}”`; tipT = show($('tip'), 'on', 9000, tipT); } },
   mash(on) { $('mash').classList.toggle('on', on); },
   hit() { const h = $('hurt'); h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); },
   boss(name) { $('boss').classList.toggle('on', !!name); if (name) $('boss').firstElementChild.textContent = name; }, bossHp(v) { $('boss').style.setProperty('--v', Math.max(0, v)); },
@@ -97,9 +104,9 @@ const ui = {
     const time = `${Math.floor(g.time / 60)}:${String(Math.floor(g.time % 60)).padStart(2, '0')}`; $('e-score').textContent = g.score.toLocaleString('en') + (rec ? ' (best)' : ''); $('e-kills').textContent = g.kills; $('e-combo').textContent = g.best; $('e-out').textContent = g.ringouts; $('e-time').textContent = time; $('e-stars').innerHTML = ''; $('e-gift').hidden = true; $('b-next').hidden = true; $('b-map2').hidden = !m; $('e-list').hidden = !!m; $('b-again').classList.toggle('main', !(m && won));
     if (!m) { $('e-title').textContent = `You held ${g.wave + 1} wave${g.wave ? 's' : ''}`; $('e-text').textContent = 'The mountain remembers.'; $('b-again').textContent = 'Play again'; again = () => endless(); store(); paid({ kills: g.kills, wave: g.wave }); return screen('end'); }
     const before = total(), old = save.stars[m.i] || [0, 0, 0], got = won ? m.stars(g) : [0, 0, 0]; if (won) save.stars[m.i] = old.map((v, i) => v || got[i]); store(); if (won) ui.count('won'); const now = total(), last = m.i === MISSIONS.length - 1;
-    $('e-title').textContent = won ? (last ? 'Silence' : m.i === 23 ? 'Morning' : m.i === 11 ? 'The bell is quiet' : 'Mission complete') : 'The monk has fallen'; if (!won && g.why && g.pl.hp > 0) $('e-title').textContent = 'Mission failed'; $('e-text').textContent = won ? (last ? 'The note went out over the clouds, and this time nothing answered it. He took up a broom. There was a great deal of floor.' : m.i === 23 ? 'He laid the broom down, and thanked the monk, and was gone. But the bell had broken in five, and the pieces were far away.' : m.i === 11 ? 'For one night. By morning, its iron tongue is missing.' : m.def.title + ', ' + time) : g.why || 'Rise, and take the staff again.';
+    $('e-title').textContent = won ? (last ? 'Silence' : m.i === 23 ? 'Morning' : m.i === 11 ? 'The bell is quiet' : 'Mission complete') : 'The monk has fallen'; if (!won && g.why && g.pl.hp > 0) $('e-title').textContent = 'Mission failed'; $('e-text').textContent = won ? (last ? 'The note went out over the clouds, and this time nothing answered it. He took up a broom. There was a great deal of floor.' : m.i === 23 ? 'He laid the broom down, and thanked the monk, and was gone. But the bell had broken in five, and the pieces were far away.' : m.i === 11 ? 'For one night. By morning, its iron tongue is missing.' : m.def.title + ', ' + time) : g.why || 'Rise, and take the staff again.'; if (SECRETS[m.i]) $('e-text').textContent += `${$('e-text').textContent.endsWith('.') ? '' : '.'} Secrets ${ones(ui.found(m.i))}/${SECRETS[m.i].length}.`;
     m.asks.forEach((t, i) => { const li = document.createElement('li'); li.textContent = t; if (got[i]) li.className = 'got'; else if (old[i]) li.className = 'had'; li.style.animationDelay = 0.25 + i * 0.22 + 's'; if (got[i]) { const k = got.slice(0, i).filter(Boolean).length; audio.play('star', { delay: 0.3 + i * 0.22, rate: [1, 1.189, 1.498][k] }); setTimeout(() => tap('star'), 300 + i * 220); } $('e-stars').append(li); });
-    const gift = GIFTS.filter(q => q.n > before && q.n <= now); if (gift.length) { $('e-gift').hidden = false; $('e-gift').innerHTML = ''; for (const q of gift) { const b = document.createElement('b'), t = document.createElement('span'); b.textContent = 'New: ' + q.name; t.textContent = q.text; $('e-gift').append(b, t); } audio.play('good'); }
+    const gift = [...LEARNED.filter(l => l.i === m.i && won && !old[0]), ...GIFTS.filter(q => q.n > before && q.n <= now)]; if (gift.length) { $('e-gift').hidden = false; $('e-gift').innerHTML = ''; for (const q of gift) { const b = document.createElement('b'), t = document.createElement('span'); b.textContent = 'New: ' + q.name; t.textContent = q.text; $('e-gift').append(b, t); } audio.play('good'); }
     if (won && !last) { $('b-next').hidden = false; $('b-next').onclick = () => play(m.i + 1); } $('b-again').textContent = 'Try again'; again = () => play(m.i); const first = won && !old[0]; paid({ kills: g.kills, won, first: first ? m.i + 1 : 0, last: MISSIONS[m.i + 1]?.chapter !== m.def.chapter, stars: now - before - (first ? 1 : 0) }); screen('end');
   },
 };
@@ -121,16 +128,16 @@ let cards = 0; const loading = $('loading'), card = async (text, work) => { if (
 function grab() { lockedAt = performance.now(); if (!input.touch) { try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch { /* drag to look instead */ } } }
 function clean() { audio.unlock(); ui.boss(null); ui.goal(null); ui.bar(null); ui.mash(false); ui.scene(false); $('tip').classList.remove('on'); $('banner').classList.remove('on'); }
 async function play(i, { quick } = {}) {
-  clean(); const d = MISSIONS[i]; await card(d.title, async () => { await loadOx(); await travel(d.place, d.mood); game.perk = perks(total()); game.reset('mission', new Mission(i)); await renderer.compileAsync(scene, camera); warm(); screen('play'); if (quick) game.mission.begin(game); else game.playCut(d.shots); }); if (state === 'play') grab();
+  clean(); const d = MISSIONS[i]; await card(d.title, async () => { await loadOx(); await travel(d.place, d.mood); game.perk = perks(total()); game.learned = learned(save.stars); game.reset('mission', new Mission(i)); await renderer.compileAsync(scene, camera); warm(); screen('play'); if (quick) game.mission.begin(game); else game.playCut(d.shots); }); if (state === 'play') grab();
 }
 /** Training. Offered by itself the first time, and from the menu whenever wanted. */
-async function train() { clean(); await card('Training', async () => { await travel('temple', 'day'); game.perk = perks(total()); game.reset('mission', new Lesson()); await renderer.compileAsync(scene, camera); warm(); screen('play'); game.mission.begin(game); }); if (state === 'play') grab(); }
+async function train() { clean(); await card('Training', async () => { await travel('temple', 'day'); game.perk = perks(total()); game.learned = {}; game.reset('mission', new Lesson()); await renderer.compileAsync(scene, camera); warm(); screen('play'); game.mission.begin(game); }); if (state === 'play') grab(); }
 function trained() {
   save.tut = 1; store(); $('e-title').textContent = 'You are ready'; $('e-text').textContent = 'You can train again from the main menu.'; $('e-stars').innerHTML = ''; for (const id of ['e-gift', 'e-list', 'b-map2', 'e-coins']) $(id).hidden = true;
   $('b-next').hidden = false; $('b-next').textContent = total() ? 'Mountain map' : 'Begin the story'; $('b-next').onclick = async () => { await home(); map(); }; $('b-again').textContent = 'Train again'; $('b-again').classList.remove('main'); again = () => train(); screen('end');
 }
 const leave = async () => { save.tut = 1; store(); await home(); map(); };
-async function endless() { clean(); await card('The courtyard', async () => { await travel('temple', 'day'); game.reset('endless'); await renderer.compileAsync(scene, camera); warm(); screen('play'); }); grab(); }
+async function endless() { clean(); await card('The courtyard', async () => { await travel('temple', 'day'); game.learned = learned(save.stars); game.reset('endless'); await renderer.compileAsync(scene, camera); warm(); screen('play'); }); grab(); }
 async function home() { store(); audio.suspend(false); clean(); if (place !== 'temple') await card('Back to the mountain', async () => { await travel('temple', 'day'); game.reset('title'); }); else { await travel('temple', 'day'); game.reset('title'); } }
 /** The mountain, with every mission on its road. */
 let chosen = 0, shown = 0;
@@ -138,6 +145,7 @@ function map(pick, page) {
   const n = total(); chosen = pick ?? Math.max(0, MISSIONS.findIndex((m, i) => open_(i) && !save.stars[i]?.[0])); if (!open_(chosen)) chosen = 0;
   drawMap($('road'), MISSIONS, { stars: save.stars, open: open_, chosen, pick: i => map(i), page: page ??= pageOf(chosen) }); shown = page; for (const [id, k] of [['b-south', page - 1], ['b-north', page + 1]]) { const q = PAGES[k], b = $(id); b.hidden = !q; if (q) { b.querySelector('b').textContent = `${q.at + 1} to ${q.at + q.spots.length}`; b.querySelector('span').textContent = q.name; } } const d = MISSIONS[chosen], got = save.stars[chosen] || [0, 0, 0], next = GIFTS.find(g => g.n > n);
   $('p-title').textContent = d.title; $('p-num').textContent = `${CHAPTERS[d.chapter]}, mission ${chosen + 1}`; $('p-tale').textContent = d.tale; $('p-stars').innerHTML = ''; ['Complete the mission', 'Finish with half your health or more', d.star].forEach((t, i) => { const li = document.createElement('li'); li.textContent = t; if (got[i]) li.className = 'got'; $('p-stars').append(li); });
+  { const q = SECRETS[chosen], e = $('p-secret'), l = LEARNED.find(l => l.i === chosen), f = ui.found(chosen); e.replaceChildren(); const add = (tag, t) => { const o = document.createElement(tag); o.textContent = t; e.append(o); }; if (l) add('b', `${got[0] ? 'Learned here' : 'Win to learn'}: ${l.name}`), add('span', l.text); if (q) { add('b', `Secrets ${ones(f)} of ${q.length}`); q.forEach((s, j) => { if (s.say && f & (1 << j)) add('q', s.say); }); } e.hidden = !e.childNodes.length; }
   $('p-total').textContent = `${n} of ${MISSIONS.length * 3} stars`; $('p-next').textContent = next ? `${next.name} at ${next.n}: ${next.text.toLowerCase()}` : 'Every gift is yours'; if (state !== 'map') screen('map');
 }
 function pause(why) { if (state === 'play' && !game.ended) { if (why === 'lock' && performance.now() - lockedAt < 400) return; screen('pause'); audio.suspend(true); } else if (state === 'pause' && why !== 'lock') resume(); }
