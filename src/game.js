@@ -13,6 +13,7 @@ import { play, setIntensity } from './audio.js';
 import { film, ready, wheel } from './film.js';
 import { master, guarded, MASTERLY } from './master.js';
 import { Gear, arrowMesh } from './gear.js';
+import { plain, offer } from './powers.js';
 import { finisher, watch, tend, frame } from './finish.js';
 import { within, lift, heave, forget, carried, haul } from './carry.js';
 
@@ -69,7 +70,7 @@ export class Game {
   /** Make sure a leading figure exists; bodies are only built when a mission first needs them. */
   bring(kind) { if (!this.cast[kind]) { const f = this.cast[kind] = new Foe(kind === 'shade2' ? 11 : 9, BODY[kind] || 'ninja', !!LEAD[kind]); dress(f.rig, kind); this.scene.add(f.rig.root); this.foes.push(f); f.star = true; } return this.cast[kind]; }
   reset(mode, mission = null) {
-    forget(this); this.fin = this.shot = this.reach = null; this.finished = 0; this.mission?.leave(this); this.mode = mode; this.mission = mission; this.boss = null; this.bounds = null; this.cut = null; this.sneak = false; this.grabs = mode === 'endless'; this.tokens = 2; for (const k of this.knives) this.scene.remove(k.mesh); this.knives = []; this.gone = false; this.why = null; if (this.world.props) this.world.props.host = this; this.world.reset(); this.tracks.clear(); if (mode !== 'title') this.walls(); this.fx.white = here.name === 'snow'; for (const f of this.foes) { f.alive = f.used = false; f.wall = null; f.ash = 0; f.rig.ash(0); f.rig.root.visible = false; }
+    forget(this); this.run = plain(); this.choosing = false; this.chose = 0; this.fin = this.shot = this.reach = null; this.finished = 0; this.mission?.leave(this); this.mode = mode; this.mission = mission; this.boss = null; this.bounds = null; this.cut = null; this.sneak = false; this.grabs = mode === 'endless'; this.tokens = 2; for (const k of this.knives) this.scene.remove(k.mesh); this.knives = []; this.gone = false; this.why = null; if (this.world.props) this.world.props.host = this; this.world.reset(); this.tracks.clear(); if (mode !== 'title') this.walls(); this.fx.white = here.name === 'snow'; for (const f of this.foes) { f.alive = f.used = false; f.wall = null; f.ash = 0; f.rig.ash(0); f.rig.root.visible = false; }
     const max = (mode === 'mission' ? this.perk.hp : 100) + this.gain.hp; Object.assign(this.pl, { max, hp: max, chi: 0, state: mode === 'title' ? 'calm' : 'move', t: 0, combo: 0, comboT: 0, inv: 0, buffer: null, bufferT: 0, chain: 0, chainT: 0, phase: 0, air: false, spin: 0, roll: 0, mash: 0, kickCool: 0, guardCool: 0, riposte: 0, turned: false, foot: 0, speed: 0, saved: false, toss: false }); this.pl.v.set(0, 0, 0);
     this.pl.p.set(0, 0, 3); this.pl.yaw = this.cam.yaw = Math.PI; this.cam.pitch = 0.17; Object.assign(this, { score: 0, kills: 0, best: 0, ringouts: 0, time: 0, slow: 0, stop: 0, queue: [], wave: -1, wait: 1.2, ended: false, taken: 0 }); if (mission) mission.place(this); this.pl.p.y = ground(this.pl.p.x, this.pl.p.z, G).y;
     this.rig.root.visible = true; this.rig.setStaff(mode === 'mission' ? this.perk.staff : 0); this.rig.set(clip('guard', 0), 1); this.cam.look.copy(this.pl.p); this.cam.look.y += 1.4; this.cam.focus = 0; setIntensity(0);
@@ -77,7 +78,9 @@ export class Game {
   }
   /** Sound with a place: left or right of the camera, quieter with distance. */
   say(name, at, o = {}) { const dx = at.x - this.pl.p.x, dz = at.z - this.pl.p.z, d = Math.hypot(dx, dz), side = -(dx * Math.cos(this.cam.yaw) - dz * Math.sin(this.cam.yaw)); play(name, { ...o, pan: clamp(side / (d + 4), -0.75, 0.75), far: d, gain: (o.gain ?? 1) / (1 + Math.max(0, d - 3) * 0.12), rate: (o.rate || 1) * (at.scale > 1.1 && !at.boss ? 0.84 : 1) }); }
-  get chiRate() { return (this.mode === 'mission' ? this.perk.chi : 1) * this.gain.chi; }
+  /** What he has learned: from the stars in the story, from his choices in the endless waves. */
+  get strong() { return this.mode === 'mission' ? this.perk : this.run; }
+  get chiRate() { return this.strong.chi * this.gain.chi; }
   get alive() { let n = 0; for (const f of this.foes) if (f.alive) n++; return n; }
 
   // ---------- flow ----------
@@ -85,7 +88,9 @@ export class Game {
     if (this.mode === 'title' || this.ended) return; this.time += dt;
     if (this.queue.length) { this.queueT -= dt; if (this.queueT <= 0 && this.alive < 10) { if (this.spawn(this.queue[0])) this.queue.shift(); this.queueT = 0.38; } }
     if (this.mission) return this.mission.step(this, dt);
-    if (this.queue.length || this.alive > 0 || this.fin) return; this.wait -= dt; if (this.wait > 0) return; this.nextWave();
+    if (this.queue.length || this.alive > 0 || this.fin || this.choosing) return; this.wait -= dt; if (this.wait > 0) return;
+    if (this.wave % 2 === 1 && this.chose !== this.wave) { this.chose = this.wave; const three = offer(this.run); if (three.length) { this.choosing = true; this.ui.choose(this, three); return; } }
+    this.nextWave();
   }
   get clear() { return !this.queue.length && this.alive === 0 && !this.fin; }
   nextWave() { // endless
@@ -97,7 +102,7 @@ export class Game {
   spawn({ where, kind, o }) {
     const f = this.cast[kind] || this.foes.find(e => !e.used && !e.star) || this.foes.filter(e => !e.alive && !e.star && e.state === 'dead' && e.ash > 0.6).sort((a, b) => b.ash - a.ash)[0]; if (!f) return false;
     const P = this.pl.p, { from, to } = here.spot(where, P); f.spawn(kind, ...from, Math.atan2(P.x - from[0], P.z - from[2])); f.gate = where === 'gate'; if (o) Object.assign(f, o);
-    if (this.mode === 'endless') f.dmg *= 1 + this.wave * 0.07; else if (this.mission) { const n = this.mission.i, i = n < 12 ? n : 11 + (n - 11) * 0.3, e = f.boss ? [0.8, 1, 1.2][this.hard] : (1 + i * 0.035) * [0.9, 1, 1.15][this.hard]; f.hp *= e; f.max *= e; if (!f.boss) { f.dmg *= 1 + i * 0.06; f.speed *= 1 + i * 0.018; } } // the road grows harder as he grows stronger
+    if (this.mode === 'endless') { const e = 1 + Math.max(0, this.wave - 5) * 0.07; f.hp *= e; f.max *= e; f.dmg *= 1 + this.wave * 0.07; } // his powers grow, so do they else if (this.mission) { const n = this.mission.i, i = n < 12 ? n : 11 + (n - 11) * 0.3, e = f.boss ? [0.8, 1, 1.2][this.hard] : (1 + i * 0.035) * [0.9, 1, 1.15][this.hard]; f.hp *= e; f.max *= e; if (!f.boss) { f.dmg *= 1 + i * 0.06; f.speed *= 1 + i * 0.018; } } // the road grows harder as he grows stronger
     if (to && here.name === 'river') this.fx.splash(from[0], here.waterY, from[2]); if (to) { f.to = to; f.go('perch', 0.01); f.yaw = Math.atan2(to[0] - from[0], to[1] - from[2]); } else if (where === 'earth') { f.go('dig', 0.01); f.p.y -= 1.6; this.say('stone', f.p, { gain: 0.5, rate: 0.7 }); }
     if (f.boss) this.meet(f); if (NEWCOMER[kind]) this.ui.meet(kind); return true;
   }
@@ -108,7 +113,7 @@ export class Game {
   win() { if (this.ended) return; this.ended = true; setIntensity(0); this.pl.state = 'calm'; this.pl.air = false; this.rig.blend(0.5); play('gong'); this.ui.boss(null); this.ui.mash(false); this.queue = []; for (const f of this.foes) if (f.alive && f.state !== 'sleep' && f.state !== 'patrol') this.kill(f, f.p.x - this.pl.p.x, f.p.z - this.pl.p.z, 3); const m = this.mission; setTimeout(() => { if (this.mission === m) this.ui.end(this, true); }, 2600); }
   /** Lost without falling: too late, or what he guarded is gone. */
   fail(why) { if (this.ended) return; this.ended = true; this.why = why; setIntensity(0); this.pl.state = 'calm'; this.rig.blend(0.5); play('fallen', { duck: 0.7 }); this.ui.mash(false); const m = this.mission; setTimeout(() => { if (this.mission === m) this.ui.end(this, false); }, 1700); }
-  lose() { if (this.ended) return; if (this.mode === 'mission' && this.perk.breath && !this.pl.saved) { const P = this.pl; P.saved = true; P.hp = P.max * 0.4; P.inv = 2; if (P.by) this.free(false); this.act('burst', 0.1); this.ui.pop('Second breath'); play('chi'); this.blast(P.p, 3.6, 10, 8); this.ui.hud(this); return; } this.ended = true; this.why = null; const P = this.pl, m = this.mission; P.state = 'dead'; P.t = 0; P.drop = this.rig.p.slice(47, 53); this.rig.blend(0.16); setIntensity(0); this.slow = 1; play('kick'); play('fallen', { duck: 0.7 }); setTimeout(() => { if (this.mission === m) this.ui.end(this, false); }, 1900); }
+  lose() { if (this.ended) return; if (this.strong.breath && !this.pl.saved) { const P = this.pl; P.saved = true; P.hp = P.max * 0.4; P.inv = 2; if (P.by) this.free(false); this.act('burst', 0.1); this.ui.pop('Second breath'); play('chi'); this.blast(P.p, 3.6, 10, 8); this.ui.hud(this); return; } this.ended = true; this.why = null; const P = this.pl, m = this.mission; P.state = 'dead'; P.t = 0; P.drop = this.rig.p.slice(47, 53); this.rig.blend(0.16); setIntensity(0); this.slow = 1; play('kick'); play('fallen', { duck: 0.7 }); setTimeout(() => { if (this.mission === m) this.ui.end(this, false); }, 1900); }
   /** Down between the planks. */
   drop() { this.lose(); this.why = 'The gorge keeps what it takes.'; this.gone = true; this.rig.root.visible = false; this.slow = 0; }
 
@@ -117,7 +122,7 @@ export class Game {
   strike(f, dmg, dx, dz, kb, o = {}) {
     if (!f.alive || HIDDEN[f.state] || f.state === 'dive') return false; if (this.mission?.strike?.(this, f, o) === false) return false; if (f.kind === 'master' && guarded(this, f, o)) return true; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; const P = this.pl, down = f.state === 'down' || f.state === 'rise';
     if (f.shield > 0 && o.arm && !LIMP[f.state] && Math.sin(f.yaw) * dx + Math.cos(f.yaw) * dz < -0.3) { this.shielded(f, dx, dz, dmg, o); return true; }
-    dmg *= (this.mode === 'mission' ? this.perk.dmg : 1) * this.gain.dmg; if (f.lit) dmg *= 1.8; f.mad = 5; if (f.boss) dmg *= f.stunT > 0 ? 2 : f.kind === 'butcher' ? 0.4 : 0.55; else if (down || f.stunT > 0) dmg *= 1.6; if (!f.boss) f.stunT = 0; f.hp -= dmg; f.flash = 1; f.warn = 0;
+    dmg *= this.strong.dmg * this.gain.dmg; if (this.strong.fire && o.fling && !f.boss && !(f.burn > 0) && Math.random() < 0.4) { f.burn = 4; f.sear = 0; } if (f.lit) dmg *= 1.8; f.mad = 5; if (f.boss) dmg *= f.stunT > 0 ? 2 : f.kind === 'butcher' ? 0.4 : 0.55; else if (down || f.stunT > 0) dmg *= 1.6; if (!f.boss) f.stunT = 0; f.hp -= dmg; f.flash = 1; f.warn = 0;
     this.fx.hit(f.p.x - dx * 0.25, f.p.y + (down ? 0.35 : 1.2 * f.scale), f.p.z - dz * 0.25, o.fling ? 1.6 : 1); if (o.sfx !== null) this.say(o.sfx || 'hit', f.p); if (f.boss) { if (Math.random() < 0.3) this.say('snarl', f.p, { delay: 0.06 }); } else if (f.hp > 0 && Math.random() < 0.35) this.say('gasp', { ...f.p, scale: f.scale }, { delay: 0.05 });
     P.combo++; P.comboT = 2.6; this.best = Math.max(this.best, P.combo); this.ui.count('combo', P.combo); if (!o.noChi) P.chi = Math.min(100, P.chi + 4 * this.chiRate); this.score += 10 + P.combo;
     if (f.hp <= 0 && this.mission?.fell?.(this, f)) { f.hp = 1; return true; } if (f.hp <= 0) { this.kill(f, dx, dz, Math.max(kb, 4.6), o); return true; }
@@ -139,7 +144,7 @@ export class Game {
   parry(f) {
     const P = this.pl, a = Math.atan2(f.p.x - P.p.x, f.p.z - P.p.z), dx = Math.sin(a), dz = Math.cos(a); P.yaw = a; P.inv = 0.5; P.riposte = 1.1; P.turned = true; P.chi = Math.min(100, P.chi + 15 * this.chiRate); this.score += 60; this.slow = 0.4; this.stop = 0.07; this.shake(0.2); tap(35); play('wood', { rate: 1.25 }); play('hit'); this.fx.hit(P.p.x + dx * 0.6, P.p.y + 1.3, P.p.z + dz * 0.6, 1.5); this.fx.ring(P.p.x, P.p.y + 1, P.p.z, 1.5, 0.3, '#ffe2a0'); this.ui.pop('Parried'); this.ui.hud(this); this.ui.parried?.();
     f.warn = 0; if (f.kind === 'master') { if (f.state === 'mstrike') { f.spin = 0; f.missed = false; f.stunT = 1.4; f.go('mopen', 0.15); } } else if (f.boss) { f.second = false; f.cool = 1.3; f.v.set(dx * 4, 0, dz * 4); f.go('walk', 0.2); }
-    else if (f.state === 'pounce') this.launch(f, dx * 6, 3.6, dz * 6, true); else if (f.shield > 0) this.bare(f, dx, dz); else { f.stunT = 1.7; f.v.set(dx * 3.4, 0, dz * 3.4); f.go('stun', 0.07); } this.mission?.parried?.(this, f);
+    else if (f.state === 'pounce') this.launch(f, dx * 6, 3.6, dz * 6, true); else if (f.shield > 0) this.bare(f, dx, dz); else { f.stunT = 1.7; f.v.set(dx * 3.4, 0, dz * 3.4); f.go('stun', 0.07); } if (this.strong.ring) { this.fx.ring(P.p.x, P.p.y, P.p.z, 3.6, 0.4, '#ffd58a'); play('slam'); for (const e of this.foes) if (e !== f && e.alive && Math.abs(e.p.y - P.p.y) < 2) { const x = e.p.x - P.p.x, z = e.p.z - P.p.z; if (Math.hypot(x, z) < 3.4) this.strike(e, 14, x, z, 7, { fling: true, up: 4.4 }); } } this.mission?.parried?.(this, f);
   }
   /** Black powder. It asks nobody whose side they are on. */
   boom(f) {
@@ -151,7 +156,7 @@ export class Game {
   sight(f) { const T = this.pl.p, d = Math.hypot(T.x - f.p.x, T.z - f.p.z), n = Math.ceil(d / 0.4); for (let i = 2; i < n - 1; i++) { const k = i / n; if (camHits(lerp(f.p.x, T.x, k), lerp(f.p.y, T.y, k) + 1.3, lerp(f.p.z, T.z, k))) return false; } return !this.bounds || (f.p.z > this.bounds[0] + 0.4 && f.p.z < this.bounds[1] - 0.4); } // and never from where the player may not follow
   launch(f, vx, vy, vz, bowl) { f.soft = f.wall = null; f.v.set(vx, vy, vz); f.yaw = Math.atan2(-vx, -vz); f.bowl = bowl; f.spinV = rnd(-1, 1) * 0.7; f.p.y += 0.05; f.air = clamp(vy / 9.5, 0.34, 1.1); f.roll = 0; f.trip = 0; f.flip = Math.random() < 0.5; f.prone = Math.random() < 0.4; f.go('fly', 0.12); }
   kill(f, dx, dz, kb, o = {}) {
-    if (!f.alive) return; f.alive = false; f.hp = 0; if (!f.boss && Math.random() < 0.7) this.say('die', { ...f.p, scale: f.scale }, { delay: 0.04 }); this.kills++; this.ui.count('kill'); if (o.gone) this.ui.count('gone'); const P = this.pl; this.score += Math.round(100 * (1 + P.combo * 0.05)); P.chi = Math.min(100, P.chi + 7 * this.chiRate); if (P.by === f) this.free(false); this.mission?.killed?.(this, f, o);
+    if (!f.alive) return; f.alive = false; f.hp = 0; if (!f.boss && Math.random() < 0.7) this.say('die', { ...f.p, scale: f.scale }, { delay: 0.04 }); this.kills++; this.ui.count('kill'); if (this.strong.leech && this.pl.hp > 0) this.heal(this.strong.leech); if (o.gone) this.ui.count('gone'); const P = this.pl; this.score += Math.round(100 * (1 + P.combo * 0.05)); P.chi = Math.min(100, P.chi + 7 * this.chiRate); if (P.by === f) this.free(false); this.mission?.killed?.(this, f, o);
     if (f.kind === 'shade') { this.puff(f.p); f.rig.root.visible = false; f.used = false; f.state = 'gone'; this.ui.hud(this); return; }
     if (o.boom) { this.ui.hud(this); return; }
     if (o.gone) { f.rig.root.visible = false; f.used = false; f.state = 'gone'; this.ringouts++; this.score += 150; } else { this.launch(f, dx * kb, o.up || 2.9, dz * kb, !o.trip); if (o.trip) f.trip = 1; this.stop = Math.max(this.stop, 0.06); }
@@ -205,7 +210,7 @@ export class Game {
     if (this.world.props?.struck(P.p, fx, fz, m)) { this.stop = Math.max(this.stop, 0.03); this.shake(0.1); }
     const l = this.logGap(); if (l && ((l.x - P.p.x) * fx + (l.z - P.p.z) * fz > 0.2 || Math.hypot(P.p.x, l.z - P.p.z) < 1)) { const s = P.p.z < LOG.z ? -1 : 1; this.world.swingV = s * (s < 0 ? 2.15 : 2.35); play('wood'); play('slam'); this.shake(0.3); this.fx.hit(l.x, TOP + 1.3, l.z, 1.4); n++; }
     for (const k of this.knives) if (!k.done && !k.back && Math.hypot(k.p.x - P.p.x, k.p.z - P.p.z) < m.range) { k.v.set(fx * 12, 3, fz * 12); k.done = true; n++; play('wood'); this.fx.hit(k.p.x, k.p.y, k.p.z); }
-    n += this.mission?.contact?.(this, m, fx, fz) || 0; if (this.mode === 'mission' && this.perk.echo && P.chain === 4 && !m.kick && m.up !== 5.2 && !m.back) this.echo(fx, fz);
+    n += this.mission?.contact?.(this, m, fx, fz) || 0; if (this.strong.echo && P.chain === 4 && !m.kick && m.up !== 5.2 && !m.back) this.echo(fx, fz);
     if (m.slam) { const x = P.p.x + fx * 1.7, z = P.p.z + fz * 1.7; this.fx.ring(x, ground(x, z, G).y, z, 2.3, 0.4); this.fx.dust(x, G.y, z, 9); play('slam'); this.shake(0.28); }
     if (n) { tap(m.fling ? 22 : 13); this.stop = Math.max(this.stop, m.fling ? 0.055 : 0.03); this.shake(m.fling ? 0.24 : 0.1); if (n >= 3) this.ui.pop(n + ' at once'); this.ui.hud(this); }
   }
@@ -229,15 +234,15 @@ export class Game {
       else if (free && !P.air && want !== 'guard') {
         if (this.mission && want !== 'chi') this.mission.noise?.(this, want); if ((want === 'attack' || (want === 'kick' && P.kickCool <= 0)) && finisher(this, want, mx, mz, MOVES)) used(); else if (want === 'attack') { used(); P.chain = P.chainT > 0 ? P.chain % 4 + 1 : 1; this.attack(this.choose('attack', mx, mz), mx, mz); P.chainT = 0.95; }
         else if (want === 'kick' && P.kickCool <= 0) { used(); this.attack(this.choose('kick', mx, mz), mx, mz); P.kickCool = 0.5; }
-        else if (want === 'jump') { used(); P.air = true; P.v.y = this.mode === 'mission' && this.perk.dive ? 9 : 7.6; this.act('air', 0.1); play('jump'); }
-        else if (want === 'chi') { used(); if (P.chi >= 100) { P.chi = 0; P.pulse = 0; if (this.mode === 'mission' && this.perk.mend) this.heal(this.perk.mend); this.act('chi', 0.1); play('chi'); this.ui.count('chi'); this.slow = 0.25; this.ui.hud(this); } else this.ui.pop('Chi not ready'); }
+        else if (want === 'jump') { used(); P.air = true; P.v.y = this.strong.dive ? 9 : 7.6; this.act('air', 0.1); play('jump'); }
+        else if (want === 'chi') { used(); if (P.chi >= 100) { P.chi = 0; P.pulse = 0; if (this.strong.mend) this.heal(this.strong.mend); this.act('chi', 0.1); play('chi'); this.ui.count('chi'); this.slow = 0.25; this.ui.hud(this); } else this.ui.pop('Chi not ready'); }
       }
     }
     let pose = null, trail = false; const guard = () => ready(this.clock); const fr = k => { const e = Math.exp(-k * dt); P.v.x *= e; P.v.z *= e; };
     { let near = 99; for (const f of this.foes) if (f.alive && f.state !== 'sleep' && f.state !== 'patrol') near = Math.min(near, f.p.distanceTo(P.p)); const ready = near < (P.ready ? 10 : 8.5); if (ready !== P.ready) { P.ready = ready; if (P.speed < 0.35 && P.state === 'move') this.rig.blend(0.42); } }
     if (P.state === 'move') {
       // with nobody near he sets off walking and works up to a run
-      P.go = mag > 0.05 ? (P.go || 0) + dt : Math.max(0, (P.go || 0) - dt * 4); if (P.go > 2) P.go = 2; const u = P.ready ? 1 : clamp((P.go - 0.45) / 0.75, 0, 1), sp = Math.min(5.4 * mag, lerp(2, 5.4, u * u * (3 - 2 * u))) * (P.load ? 0.78 : 1), k = Math.min(1, dt * (P.ready ? 11 : 7)); P.v.x = lerp(P.v.x, mag > 0.05 ? mx / mag * sp : 0, k); P.v.z = lerp(P.v.z, mag > 0.05 ? mz / mag * sp : 0, k); P.speed = Math.hypot(P.v.x, P.v.z); if (mag > 0.1) P.yaw = turn(P.yaw, Math.atan2(mx, mz), dt * 10);
+      P.go = mag > 0.05 ? (P.go || 0) + dt : Math.max(0, (P.go || 0) - dt * 4); if (P.go > 2) P.go = 2; const u = P.ready ? 1 : clamp((P.go - 0.45) / 0.75, 0, 1), sp = Math.min(5.4 * mag, lerp(2, 5.4, u * u * (3 - 2 * u))) * (P.load ? 0.78 : 1) * (this.strong.speed || 1), k = Math.min(1, dt * (P.ready ? 11 : 7)); P.v.x = lerp(P.v.x, mag > 0.05 ? mx / mag * sp : 0, k); P.v.z = lerp(P.v.z, mag > 0.05 ? mz / mag * sp : 0, k); P.speed = Math.hypot(P.v.x, P.v.z); if (mag > 0.1) P.yaw = turn(P.yaw, Math.atan2(mx, mz), dt * 10);
       const run = P.speed > 0.35; if (run !== P.run) { P.run = run; if (run) P.phase = 0.9; this.rig.blend(run ? 0.26 : 0.34); } if (P.landT > 0) P.landT -= dt;
       if (run) { const w = clamp((P.speed - 2.3) / 1.7, 0, 1), o = P.phase; P.phase += P.speed / stepLength('walk', 'run', w) * dt; if (Math.floor(o * 2) !== Math.floor(P.phase * 2)) this.step(0.55 + w * 0.45); pose = gait('walk', 'run', w, P.phase); if (w > 0.6 && Math.floor(o * 2) !== Math.floor(P.phase * 2) && Math.random() < 0.5) this.fx.dust(P.p.x, P.p.y - 0.05, P.p.z, 1, 0.45);
         const tr = clamp(wrap(P.yaw - (P.yaw0 ?? P.yaw)) / Math.max(dt, 0.004) * 0.035 * w, -0.24, 0.24); P.lean = lerp(P.lean || 0, tr, Math.min(1, dt * 9)); nudge(pose, 'ch', 0, P.lean * 0.4, -P.lean); nudge(pose, 'hr', 0, 0, -P.lean * 0.7); nudge(pose, 'hd', 0, P.lean * 1.2, 0); if (this.sneak) { nudge(pose, 'ch', 0.2, 0, 0); nudge(pose, 'hd', -0.16, 0, 0); pose[1] -= 0.05; } }
@@ -267,7 +272,7 @@ export class Game {
     if (P.state !== 'held' && P.state !== 'lock') this.rig.shiver = 0;
     P.yaw0 = P.yaw; pose ||= guard(); pose = carried(this, pose); const pz = P.p.z; P.p.x += P.v.x * dt; P.p.z += P.v.z * dt; confine(P.p, pz, 0.4); if (this.bounds) P.p.z = clamp(P.p.z, this.bounds[0], this.bounds[1]); if (P.p.y > 5 && !P.air && Math.abs(this.world.swing) < 0.12 && Math.abs(P.p.x) < 0.8 && Math.abs(P.p.z - LOG.z) < 1.7) { if (Math.abs(pz - LOG.z) >= 1.65) P.p.z = LOG.z + Math.sign(pz - LOG.z) * 1.7; else P.p.x = (P.p.x < 0 ? -1 : 1) * 0.8; } const y = ground(P.p.x, P.p.z, G).y; if (G.kind === 'abyss') { if (!P.air) { P.air = true; P.v.y = Math.min(0, P.v.y); if (P.state !== 'dead') this.act('air', 0.15); play('pain'); } if (P.p.y < -7) return this.drop(); }
     for (const f of this.foes) if (f.alive && !(f.state === 'sleep' && f.lying) && !HIDDEN[f.state] && f.state !== 'fly' && f.state !== 'down' && f !== P.by && P.state !== 'dodge') { const dx = P.p.x - f.p.x, dz = P.p.z - f.p.z, d = Math.hypot(dx, dz), R = 0.75 * (f.boss ? 1.4 : 1); if (d < R && d > 0.01 && Math.abs(P.p.y - f.p.y) < 1.4) { P.p.x += dx / d * (R - d) * 0.5; P.p.z += dz / d * (R - d) * 0.5; } }
-    if (P.air) { P.v.y -= 21 * dt; P.p.y += P.v.y * dt; if (P.p.y <= y && P.v.y < 0) { P.p.y = y; P.air = P.toss = false; P.v.y = 0; if (P.state === 'dive') { this.act('slam', 0.04); const big = this.mode === 'mission' && this.perk.dive; this.blast(P.p, big ? 4.4 : 3, big ? 34 : 20, big ? 9 : 7); play('slam'); this.shake(0.45); this.stop = 0.06; } else { P.landT = 0.34; this.act('move', 0.1); this.fx.dust(P.p.x, y, P.p.z, 4, 0.6); this.step(1.3); play('cloth'); } } }
+    if (P.air) { P.v.y -= 21 * dt; P.p.y += P.v.y * dt; if (P.p.y <= y && P.v.y < 0) { P.p.y = y; P.air = P.toss = false; P.v.y = 0; if (P.state === 'dive') { this.act('slam', 0.04); const big = this.strong.dive; this.blast(P.p, big ? 4.4 : 3, big ? 34 : 20, big ? 9 : 7); play('slam'); this.shake(0.45); this.stop = 0.06; } else { P.landT = 0.34; this.act('move', 0.1); this.fx.dust(P.p.x, y, P.p.z, 4, 0.6); this.step(1.3); play('cloth'); } } }
     else P.p.y = lerp(P.p.y, y, Math.min(1, dt * 18));
     const R = this.rig, lie = P.state === 'dead' ? clamp(P.t - 0.3, 0, 0.6) / 0.6 : 0; R.root.position.copy(P.p); R.turn.rotation.y = P.yaw + P.spin; R.tilt.rotation.x = lie * (G.kind === 'stairs' ? SLOPE : 0);
     R.tumble(P.state === 'dodge' ? P.roll : 0, 0.52); const cs = Math.cos(P.yaw), sn = Math.sin(P.yaw); R.cloth(P.v.x * cs - P.v.z * sn, P.v.x * sn + P.v.z * cs, dt); R.set(pose, dt);

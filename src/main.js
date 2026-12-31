@@ -1,6 +1,7 @@
 import { Lesson } from './lesson.js';
 import { bindPad } from './pad.js';
 import { Daily } from './daily.js';
+import { take, held as powers } from './powers.js';
 import { buzz, tap } from './buzz.js';
 import * as THREE from 'three';
 import '@fontsource/knewave/400.css';
@@ -73,6 +74,11 @@ const ui = {
   },
   /** The block button lifts and throws when there is something to lift; with a keyboard a line below says so. */
   hand(t, foes) { if (t !== hand) { hand = t; document.querySelector('[data-act=guard]').textContent = t; $('hand').innerHTML = t === 'Lift' ? '<kbd>Q</kbd> lift' : t === 'Throw' ? '<kbd>Click</kbd> throw' : ''; } if (t === 'Lift' && foes) ui.meet('lift'); },
+  /** Three powers, one choice. The cards wake a moment late, so a blow still being tapped picks nothing. */
+  choose(g, three) {
+    const L = $('k-list'); L.innerHTML = ''; three.forEach((p, i) => { const b = document.createElement('button'), n = g.run.got[p.id] || 0; for (const [tag, text] of [['b', p.name], ['span', p.text], ['small', n ? `Yours already, level ${n}` : p.max > 1 ? 'New' : 'New, once only']]) { const e = document.createElement(tag); e.textContent = text; b.append(e); } b.disabled = true; b.dataset.key = i + 1; b.onclick = () => { if (!g.choosing || state !== 'pick') return; take(g, p); audio.play('good'); screen('play'); grab(); ui.pop(p.name); }; L.append(b); });
+    screen('pick'); audio.play('chi'); setTimeout(() => { for (const b of L.children) b.disabled = false; }, 650);
+  },
   /** A deed that a daily challenge may be counting. Training does not count. */
   count(id, n) { if (id === 'wave' ? game.mode === 'endless' : state === 'play' && !game.mission?.lesson) daily.count(id, n); },
   /** Said once in a lifetime: how to deal with each new kind of enemy, and that blows can be turned. */
@@ -99,7 +105,7 @@ const temple = buildWorld(scene); let world = temple; const fx = new FX(scene), 
 const daily = new Daily(save, store, { say(t) { $('tip').textContent = t; tipT = show($('tip'), 'on', 4500, tipT); }, chime: () => audio.play('good'), changed: () => { game.gain = daily.strength; } }); game.gain = daily.strength;
 const paid = o => { const n = daily.earn(o), p = $('e-coins'); p.hidden = !n; p.textContent = `${n} coins earned, ${save.coins.toLocaleString('en')} in all`; };
 let state = 'menu', again = null, back = 'menu', lockedAt = 0;
-function screen(name) { state = name; for (const s of document.querySelectorAll('.sheet')) s.hidden = s.id !== name; document.body.dataset.state = name; if (name === 'pause') { const l = !!game.mission?.lesson; $('b-leave2').hidden = !l; $('b-map').hidden = l; } input.active = name === 'play'; input.clear(); if (name !== 'play' && document.pointerLockElement) document.exitPointerLock(); if (name === 'menu' || name === 'map') daily.marks(); if (name === 'menu') { $('b-start').textContent = total() ? 'Continue' : 'Begin the story'; $('m-best').textContent = save.best ? `Best score ${save.best.toLocaleString('en')}` + (save.wave ? `, ${save.wave} waves` : '') + (total() ? `, ${total()} stars` : '') : ''; } const f = document.querySelector(`#${name} .main:not([hidden])`); if (f && !phone) f.focus(); }
+function screen(name) { state = name; for (const s of document.querySelectorAll('.sheet')) s.hidden = s.id !== name; document.body.dataset.state = name; if (name === 'pause') { const l = !!game.mission?.lesson; $('b-leave2').hidden = !l; $('b-map').hidden = l; $('z-powers').textContent = game.mission ? '' : powers(game.run).join(', '); } input.active = name === 'play'; input.clear(); if (name !== 'play' && document.pointerLockElement) document.exitPointerLock(); if (name === 'menu' || name === 'map') daily.marks(); if (name === 'menu') { $('b-start').textContent = total() ? 'Continue' : 'Begin the story'; $('m-best').textContent = save.best ? `Best score ${save.best.toLocaleString('en')}` + (save.wave ? `, ${save.wave} waves` : '') + (total() ? `, ${total()} stars` : '') : ''; } const f = document.querySelector(`#${name} .main:not([hidden])`); if (f && !phone) f.focus(); }
 const total = () => Object.values(save.stars).flat().reduce((a, b) => a + b, 0), open_ = i => i === 0 || !!save.stars[i - 1]?.[0];
 let place = 'temple', busy = false;
 /** Go to a place at an hour of the day. The first visit builds it, behind a short card. */
@@ -131,8 +137,8 @@ function map(pick, page) {
 }
 function pause(why) { if (state === 'play' && !game.ended) { if (why === 'lock' && performance.now() - lockedAt < 400) return; screen('pause'); audio.suspend(true); } else if (state === 'pause' && why !== 'lock') resume(); }
 function resume() { audio.suspend(false); screen('play'); lockedAt = performance.now(); if (!input.touch) { try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch { /* same as above */ } } }
-bindInput(renderer.domElement, pause); document.addEventListener('visibilitychange', () => { if (document.hidden) { store(); pause(); } else if (state === 'menu') daily.marks(); else if (state === 'today') daily.today(); });
-let from = 'menu'; $('b-today').onclick = () => { audio.unlock(); daily.today(); screen('today'); }; for (const b of document.querySelectorAll('[data-ups]')) b.onclick = () => { audio.unlock(); from = state; daily.upgrades(); screen('upgrades'); }; $('t-back').onclick = () => screen('menu'); $('u-back').onclick = () => screen(from);
+bindInput(renderer.domElement, pause); document.addEventListener('visibilitychange', () => { if (document.hidden) { store(); pause(); audio.suspend(true); return; } if (!(state === 'pause' || ((state === 'settings' || state === 'layout') && back === 'pause'))) audio.suspend(false); if (state === 'menu') daily.marks(); else if (state === 'today') daily.today(); });
+addEventListener('keydown', e => { if (state === 'pick' && !e.repeat) document.querySelector(`#k-list [data-key="${e.key}"]`)?.click(); }); let from = 'menu'; $('b-today').onclick = () => { audio.unlock(); daily.today(); screen('today'); }; for (const b of document.querySelectorAll('[data-ups]')) b.onclick = () => { audio.unlock(); from = state; daily.upgrades(); screen('upgrades'); }; $('t-back').onclick = () => screen('menu'); $('u-back').onclick = () => screen(from);
 $('b-north').onclick = () => { map(chosen, 1); $('b-south').focus({ preventScroll: true }); }; $('b-south').onclick = () => { map(chosen, 0); $('b-north').focus({ preventScroll: true }); }; $('b-start').onclick = () => { audio.unlock(); if (save.tut || total()) map(); else train(); }; $('b-train').onclick = train; $('b-leave').onclick = $('b-leave2').onclick = leave; $('b-endless').onclick = endless; $('b-resume').onclick = resume; $('b-pause').onclick = () => pause(); $('b-again').onclick = () => again?.(); $('b-go').onclick = () => play(chosen); $('b-back').onclick = () => screen('menu'); $('b-skip').onclick = () => game.endCut();
 $('b-restart').onclick = () => { audio.suspend(false); if (game.mission?.lesson) train(); else if (game.mission) play(game.mission.i, { quick: true }); else endless(); };
 for (const id of ['b-map', 'b-map2']) $(id).onclick = async () => { const m = game.mission; await home(); map(m && save.stars[m.i]?.[0] && m.i < MISSIONS.length - 1 && !save.stars[m.i + 1]?.[0] ? m.i + 1 : m?.i); };
@@ -141,7 +147,7 @@ for (const b of document.querySelectorAll('[data-settings]')) b.onclick = () => 
 const pad = bindPad(save, store); $('b-layout').onclick = () => screen('layout'); $('l-done').onclick = () => { pad.save(); screen('settings'); };
 /** The phone's own back button: one step back from wherever this is. False from the main menu, where the app itself steps aside. */
 window.lastBellBack = () => {
-  if (busy || $('loading').classList.contains('on')) return true; const go = { play: 'b-pause', pause: 'b-resume', settings: 's-back', layout: 'l-done', map: 'b-back', today: 't-back', upgrades: 'u-back' }[state];
+  if (busy || state === 'pick' || $('loading').classList.contains('on')) return true; const go = { play: 'b-pause', pause: 'b-resume', settings: 's-back', layout: 'l-done', map: 'b-back', today: 't-back', upgrades: 'u-back' }[state];
   if (go) $(go).click(); else if (state === 'end') (game.mission && !game.mission.lesson ? $('b-map2') : document.querySelector('#end [data-home]')).click(); else return false; return true;
 };
 function applySettings() { game.hard = save.hard; buzz.on = !!save.buzz; for (const b of document.querySelectorAll('[data-b]')) b.classList.toggle('sel', +b.dataset.b === save.buzz); for (const b of document.querySelectorAll('[data-h]')) b.classList.toggle('sel', +b.dataset.h === save.hard); audio.vol.sfx = save.sfx; audio.vol.music = save.music; audio.setVolumes(); input.sens = save.sens; const size = [1024, 2048, 2048][save.q], big = [2048, 4096, 4096][save.q]; for (const l of [world.leaves, world.leaves2]) if (l) { l.main = [0.72, 0.85, 1][save.q]; l.shade = [0.12, 0.2, 0.4][save.q]; } for (const [l, n] of [[sun, size], [still, big]]) if (l.shadow.mapSize.x !== n || !l.shadow.map) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; stale = true; } for (const b of document.querySelectorAll('[data-q]')) b.classList.toggle('sel', +b.dataset.q === save.q); resize(); }
@@ -160,7 +166,7 @@ let last = 0, held = false, even = 1 / 60, probe = null, settled = false, seen =
 const at = new THREE.Vector3(); function mark() { const m = state === 'play' && game.mission?.mark(game), e = $('mark'); if (!m) { e.style.opacity = 0; return; } at.set(...m); const d = at.distanceTo(game.pl.p); at.y += 1.0; at.project(camera); const back = at.z > 1; let x = back ? -at.x : at.x, y = back ? -1 : at.y; const k = Math.max(Math.abs(x) / 0.88, Math.abs(y) / 0.72, back ? Math.abs(x) / 0.88 : 0), out = k > 1 || back; if (out) { const q = Math.max(k, 0.001); x /= q; y /= q; } e.style.opacity = d < 3 && !out ? 0 : 1; e.style.transform = `translate(${(x * 0.5 + 0.5) * innerWidth}px,${(0.5 - y * 0.5) * innerHeight}px)`; e.firstElementChild.style.transform = `rotate(${out ? Math.atan2(x * innerWidth, y * innerHeight) : Math.PI}rad)`; e.lastElementChild.textContent = Math.round(d) + ' m'; }
 function frame(now) {
   requestAnimationFrame(frame); if (held) { last = now; return; } const raw = Math.max(0.001, (now - last) / 1000); /* a frame that began before the loading ended would run time backwards */ const slip = raw > even * 1.5 || raw < even * 0.6, dt0 = Math.min(0.05, raw); even = Math.max(1 / 125, even + (dt0 - even) * (slip ? 0.06 : 0.25)); const dt = slip ? dt0 : even; if (stale) { stale = false; bake(); } // even steps look smoother than jittery true ones, but a picture that came late must make up its whole step, or the motion limps
-  last = now; if (state === 'pause' || ((state === 'settings' || state === 'layout') && back === 'pause')) { renderer.render(scene, camera); return; }
+  last = now; if (state === 'pause' || state === 'pick' || ((state === 'settings' || state === 'layout') && back === 'pause')) { renderer.render(scene, camera); return; }
   if (busy) return; if (game.cut && ['attack', 'jump', 'dodge', 'kick'].some(k => input.take(k)) && game.cut.i + game.cut.t > 0.4) game.endCut(); game.update(dt); mark(); renderer.shadowMap.needsUpdate = true; lost(); renderer.render(scene, camera);
   if (state === 'play' && raw < 0.2) pace(raw > 0.022);
 }
