@@ -20,7 +20,7 @@ export function watch(g, f, dist, hold = 1.25) {
 /** Real time, once a frame, before anything moves. */
 export function tend(g, real) {
   const s = g.shot; if (!s) return; s.t += real; const P = g.pl;
-  if (g.fin) { if (s.hit || P.t > P.move.hit - 0.17) g.slow = Math.max(g.slow, 0.05); if (!s.hit && P.did) { s.hit = true; s.t = 0; if (!s.f.alive) { g.stop = 0.13; g.shake(0.5); g.score += 150; g.ui.pop('Final blow'); g.ui.hud(g); } else s.t = 9; } if (g.ended || (s.hit ? s.t > s.hold : s.t > 2.4) || (P.state !== 'attack' && P.state !== 'kick' && !s.hit)) { g.fin = null; s.over = true; P.inv = Math.min(P.inv, 0.4); } }
+  if (g.fin) { if (s.hit || P.t > P.move.hit - 0.17) g.slow = Math.max(g.slow, 0.05); if (!s.hit && P.did) { s.hit = true; s.t = 0; if (!s.f.alive) { g.stop = 0.13; g.shake(0.5); g.score += 150; g.ui.pop('Final blow'); g.ui.count('final'); g.ui.hud(g); } else s.t = 9; } if (g.ended || (s.hit ? s.t > s.hold : s.t > 2.4) || (P.state !== 'attack' && P.state !== 'kick' && !s.hit)) { g.fin = null; s.over = true; P.inv = Math.min(P.inv, 0.4); } }
   else if (s.t > s.hold) s.over = true;
   s.k = clamp(s.k + (s.over ? -real / 0.55 : real / 0.32), 0, 1); if (s.over && !s.k) g.shot = null;
 }

@@ -35,20 +35,25 @@
 <section id="menu" class="sheet title">
   <h1>Last Bell</h1>
   <p>One monk, one staff, and a mountain full of the dead.</p>
-  <nav><button id="b-start" class="main">Begin the story</button><button id="b-endless">Endless waves</button><button id="b-train">Training</button><button data-settings>Settings</button></nav>
+  <nav><button id="b-start" class="main">Begin the story</button><button id="b-endless">Endless waves</button><button id="b-today">Daily rewards</button><button data-ups>Upgrades</button><button id="b-train">Training</button><button data-settings>Settings</button></nav>
   <p class="keys"><kbd>WASD</kbd> move <kbd>Click</kbd> or <kbd>J</kbd> strike <kbd>Right click</kbd> or <kbd>K</kbd> kick <kbd>Shift</kbd> roll <kbd>Space</kbd> jump <kbd>Q</kbd> block <kbd>E</kbd> chi</p>
-  <p id="m-best"></p>
+  <p id="m-best"></p><p id="m-purse" data-purse></p>
 </section>
 <section id="pause" class="sheet" hidden><h2>Paused</h2><nav><button id="b-resume" class="main">Resume</button><button id="b-restart">Start again</button><button id="b-leave2" hidden>Skip training</button><button id="b-map">Mountain map</button><button data-settings>Settings</button><button data-home>Main menu</button></nav></section>
 <section id="map" class="sheet" hidden>
   <div id="land"><svg id="road" viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid meet" aria-label="Missions on the mountain"></svg>
     <button id="b-south" class="turn"><b>1 to 12</b><svg viewBox="0 0 60 60" aria-hidden="true"><path d="M57,22 L30,24 L32,7 L3,31 L33,54 L30,38 L56,39 Z"/></svg><span>The South</span></button>
     <button id="b-north" class="turn"><b>13 to 24</b><svg viewBox="0 0 60 60" aria-hidden="true"><path d="M3,22 L30,24 L28,7 L57,31 L27,54 L30,38 L4,39 Z"/></svg><span>The North</span></button></div>
-  <div id="panel"><span id="p-num"></span><h2 id="p-title"></h2><p id="p-tale"></p><ul id="p-stars" class="stars"></ul><nav><button id="b-go" class="main">Go</button><button id="b-back">Main menu</button></nav><div id="p-gift"><b id="p-total"></b><span id="p-next"></span></div></div>
+  <div id="panel"><span id="p-num"></span><h2 id="p-title"></h2><p id="p-tale"></p><ul id="p-stars" class="stars"></ul><nav><button id="b-go" class="main">Go</button><button data-ups>Upgrades</button><button id="b-back">Main menu</button></nav><div id="p-gift"><b id="p-total"></b><span id="p-next"></span></div></div>
 </section>
-<section id="end" class="sheet" hidden><h2 id="e-title"></h2><p id="e-text"></p><ul id="e-stars" class="stars"></ul><div id="e-gift" hidden></div>
+<section id="end" class="sheet" hidden><h2 id="e-title"></h2><p id="e-text"></p><ul id="e-stars" class="stars"></ul><div id="e-gift" hidden></div><p id="e-coins"></p>
   <dl id="e-list"><dt>Score</dt><dd id="e-score"></dd><dt>Dead put down</dt><dd id="e-kills"></dd><dt>Longest combo</dt><dd id="e-combo"></dd><dt>Thrown off</dt><dd id="e-out"></dd><dt>Time</dt><dd id="e-time"></dd></dl>
   <nav><button id="b-next" class="main" hidden>Next mission</button><button id="b-again" class="main"></button><button id="b-map2">Mountain map</button><button data-home>Main menu</button></nav></section>
+<section id="today" class="sheet" hidden><header><h2>Daily rewards</h2><span data-purse></span></header>
+  <div class="cols"><div><ol id="t-week"></ol><nav><button id="t-gift" class="main"></button></nav></div><div><ul id="t-list" class="deeds"></ul><p id="t-left"></p></div></div>
+  <nav><button id="t-back">Done</button></nav></section>
+<section id="upgrades" class="sheet" hidden><header><h2>Upgrades</h2><span data-purse></span></header>
+  <ul id="u-list" class="deeds"></ul><nav><button id="u-back">Done</button></nav></section>
 <section id="settings" class="sheet" hidden><h2>Settings</h2>
   <div class="row"><span>Graphics</span><div class="seg"><button data-q="0">Low</button><button data-q="1">Medium</button><button data-q="2">High</button></div></div>
   <div class="row"><span>Difficulty</span><div class="seg"><button data-h="0">Easy</button><button data-h="1">Normal</button><button data-h="2">Hard</button></div></div>
