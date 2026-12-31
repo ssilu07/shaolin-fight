@@ -9,7 +9,7 @@ const NAMES = ['hips', 'spine', 'chest', 'neck', 'head', 'cL', 'aL', 'eL', 'tL',
 const I = Object.fromEntries(NAMES.map((n, i) => [n, i]));
 const SIDE = { c: [0.061, 1.4383, -0.0357], a: [0.1876, 1.4357, -0.0617], e: [0.4616, 1.4357, -0.0617], t: [0.4616, 1.4357, -0.0617], h: [0.7378, 1.4357, -0.0617], l: [0.0912, 0.9314, -0.0006], k: [0.0937, 0.5254, -0.0057], f: [0.0912, 0.1049, -0.0263], o: [0.095, 0.0328, 0.1134] };
 const MID = { hips: [0, 0.98, 0], spine: [0, 1.08, -0.01], chest: [0, 1.2, -0.02], neck: [0, 1.4975, -0.0348], head: [0, 1.6008, -0.0034], sash: [0.07, 1.0, 0.16] };
-const BIND = NAMES.map(n => { const b = MID[n] || SIDE[n[0]]; return V(MID[n] || n[1] === 'L' ? b[0] : -b[0], b[1], b[2]); });
+export const BIND = NAMES.map(n => { const b = MID[n] || SIDE[n[0]]; return V(MID[n] || n[1] === 'L' ? b[0] : -b[0], b[1], b[2]); });
 // The body was modelled with its arms out. Arm bones work in a hanging frame, so their inverse binds include the quarter turn.
 const INVERSE = NAMES.map((n, i) => { const t = new THREE.Matrix4().makeTranslation(-BIND[i].x, -BIND[i].y, -BIND[i].z); return !MID[n] && 'aeth'.includes(n[0]) ? new THREE.Matrix4().makeRotationZ(n[1] === 'L' ? -Math.PI / 2 : Math.PI / 2).multiply(t) : t; });
 const ARM = [0.274, 0.2762], LEG = [0.406, 0.4213], PALM = [0.043, -0.1, 0.01]; // PALM: centre of the closed fist from the wrist
@@ -137,6 +137,16 @@ const S0 = V(), C0 = V(), T = V(), T2 = V(), AX = V(), AT = V(), GP = V(), W = V
 const place = (b, from, i, j) => b.position.copy(BIND[i]).sub(BIND[j]).applyQuaternion(from.quaternion).add(from.position);
 
 /** Room for any pose about the body, so figures behind the camera or outside the shadow are not drawn. */
+/** The villagers were modelled without hands: their arms end with the sleeve. For one seen close, the monk's own wrists and hands on the same bones. */
+let hands; export function giveHands(rig) {
+  if (!hands) {
+    const g = lib.monk, X = g.attributes.position, src = g.index ? g.index.array : Array.from({ length: X.count }, (_, n) => n), far = v => Math.abs(X.getX(v)) > CUFF, skin = g.groups.find(q => q.materialIndex === 0), map = new Map(), from = [], idx = [];
+    for (let n = skin.start; n < skin.start + skin.count; n += 3) if (far(src[n]) && far(src[n + 1]) && far(src[n + 2])) for (let k = 0; k < 3; k++) { const v = src[n + k]; if (!map.has(v)) { map.set(v, from.length); from.push(v); } idx.push(map.get(v)); }
+    hands = new THREE.BufferGeometry(); for (const k in g.attributes) { const t = g.attributes[k], o = new THREE.BufferAttribute(new (k === 'skinIndex' ? Uint16Array : Float32Array)(from.length * t.itemSize), t.itemSize); from.forEach((v, n) => { for (let c = 0; c < t.itemSize; c++) o.setComponent(n, c, t.getComponent(v, c)); }); hands.setAttribute(k, o); } hands.setIndex(idx);
+  }
+  const m = new THREE.SkinnedMesh(hands, rig.mats[0]); m.boundingSphere = REACH; m.castShadow = m.receiveShadow = true; rig.body.add(m); m.bind(rig.mesh.skeleton, rig.mesh.bindMatrix);
+}
+const CUFF = 0.6; // metres from the middle, arms out
 const REACH = new THREE.Sphere(V(0, 1, 0), 2.4);
 
 export class Rig {
@@ -227,7 +237,7 @@ export class Rig {
       }
       this.staff.position.copy(AT).addScaledVector(AX, p[57]); this.staff.quaternion.setFromUnitVectors(T.set(0, 0, 1), AX); this.dir.copy(AX);
     }
-    this.arm('L', 1, p, 15, 55, dead); this.arm('R', -1, p, 18, 56, dead);
+    this.rider?.bear(p); this.arm('L', 1, p, 15, 55, dead); this.arm('R', -1, p, 18, 56, dead);
     for (const [L, f, t, kn] of [['L', 21, 24, 35], ['R', 28, 31, 38]]) {
       const l = B[I['l' + L]], k = B[I['k' + L]], ft = B[I['f' + L]], o = B[I['o' + L]]; S0.copy(BIND[I['l' + L]]).sub(BIND[0]).applyQuaternion(hips.quaternion).add(hips.position);
       ft.quaternion.fromArray(p, t).normalize(); T.set(p[f], p[f + 1] + 0.025, p[f + 2]); Zr.set(p[kn], p[kn + 1], p[kn + 2]); this.limb(S0, T, LEG, Zr, 1, l, k); ft.position.copy(E);
@@ -235,6 +245,7 @@ export class Rig {
       place(o, ft, I['o' + L], I['f' + L]); o.quaternion.copy(ft.quaternion).multiply(q1.setFromEuler(e1.set(-bend * 0.85, 0, 0)));
     }
     const sash = B[I.sash]; place(sash, hips, I.sash, 0); sash.quaternion.copy(hips.quaternion).slerp(q1.setFromEuler(e1.set(0, Math.atan2(2 * (p[4] * p[6] + p[3] * p[5]), 1 - 2 * (p[3] * p[3] + p[4] * p[4])), 0)), 0.8).multiply(q2.setFromEuler(e1.set(this.sway.z, 0, this.sway.x)));
+    this.rider?.sit(this.dt);
   }
   /** Spring the sash against the body's velocity, given in model space. */
   cloth(vx, vz, dt) { const s = this.sway, v = this.swayV; for (const [k, t] of [['x', clamp(-vx * 0.12, -0.8, 0.8)], ['z', clamp(vz * 0.13 - 0.12, -0.35, 0.95)]]) { v[k] += ((t - s[k]) * 90 - v[k] * 9) * dt; s[k] += v[k] * dt; } }

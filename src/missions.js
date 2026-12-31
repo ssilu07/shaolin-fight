@@ -1,6 +1,7 @@
 // The story, mission by mission: where it happens, what must be done, and what each star asks for.
+import { Ride } from './ride.js';
 import * as THREE from 'three';
-import { Rig, gait, stepLength, D } from './fighter.js';
+import { Rig, giveHands, gait, stepLength, D } from './fighter.js';
 import { ground, here } from './places.js';
 import { DOORS, RIVER, WELL } from './village.js';
 import { LANTERNS, SPAN, CLEAR, mid } from './forest.js';
@@ -35,7 +36,7 @@ export const LEARNED = [
 ];
 export const learned = stars => Object.fromEntries(LEARNED.map(l => [l.id, !!stars[l.i]?.[0]]));
 
-const loose = o => pose({ off: [1, 1], ...o }), RIDE = loose({ hip: [0, 0.5, 0], hr: [0.15, 0, 0], ch: [0.3, 0, 0], hd: [-0.1, 0.35, 0.1], hL: [0.17, 0.12, 0.42], hR: [-0.17, 0.12, 0.42], fL: [0.36, 0.3, 0.42, 0.5], fR: [-0.36, 0.3, 0.42, 0.5] }), COWER = loose({ hip: [0, 0.52, -0.05], hr: [0.2, 0, 0], ch: [0.55, 0, 0], hd: [-0.5, 0, 0.05], hL: [0.1, 0.18, 0.26], hR: [-0.1, 0.18, 0.26], fL: [0.14, 0.08, 0.1, 0.2], fR: [-0.14, 0.08, -0.06, 0.4] });
+const loose = o => pose({ off: [1, 1], ...o }), COWER = loose({ hip: [0, 0.52, -0.05], hr: [0.2, 0, 0], ch: [0.55, 0, 0], hd: [-0.5, 0, 0.05], hL: [0.1, 0.18, 0.26], hR: [-0.1, 0.18, 0.26], fL: [0.14, 0.08, 0.1, 0.2], fR: [-0.14, 0.08, -0.06, 0.4] });
 
 /** A frightened villager who runs along a path and is gone. */
 class Folk {
@@ -69,13 +70,13 @@ export const MISSIONS = [
   M(0, 'Trapped', 'Five people are still inside', 'village', 'night', [0, 11], 'Save all five with 45 seconds left', 'The fire is quicker than the dead. Break the doors before the roofs come down.',
     [{ at: [-1, 2.2, -4], at2: [1, 1.8, -7], to: [-7, 1.6, -8], sec: 4.2, say: 'Behind the burning doors, someone is still calling.' }, { at: [2, 6, 13], at2: [0, 4.5, 8], to: [0, 1, -20], sec: 3.8, say: 'Five of them. And very little time.' }],
     (g, s) => {
-      g.world.burn(2); g.grabs = true; s.time = 140; s.saved = 0; s.out = 0; s.next = 4; const KEEP = [0, 10.4], doors = DOORS.filter(d => d.burnt), what = ['roof', 'child', 'plain', 'dead', 'barred'], folk = doors.map((d, i) => new Folk(g.scene, what[i] === 'child' ? 4 : i + 1, what[i] === 'child' ? 0.6 : 1)), child = folk[1]; doors.forEach((d, i) => { d.kind = what[i]; d.folk = folk[i]; if (d.kind === 'barred') d.hp = 5; });
+      g.world.burn(2); g.grabs = true; s.time = 140; s.saved = 0; s.out = 0; s.next = 4; const KEEP = [0, 10.4], doors = DOORS.filter(d => d.burnt), what = ['roof', 'child', 'plain', 'dead', 'barred'], folk = doors.map((d, i) => new Folk(g.scene, what[i] === 'child' ? 4 : i + 1, what[i] === 'child' ? 0.68 : 1)), child = folk[1], ride = new Ride(g.rig, child.rig, g.scene); child.rig.bones[4].scale.setScalar(1.22); giveHands(child.rig); doors.forEach((d, i) => { d.kind = what[i]; d.folk = folk[i]; if (d.kind === 'barred') d.hp = 5; });
       const goal = () => g.ui.goal(child.mode === 'ride' ? `Carry the child back down the street   ${clock(s.time)}` : child.mode === 'wait' && s.saved >= 4 ? `Pick the child up   ${clock(s.time)}` : `Break the doors  ${s.saved}/5   ${clock(s.time)}`), run = d => d.folk.go(d.folk.p.x || d.x + d.s, d.folk.p.x ? d.folk.p.z : d.z, [[d.x - d.s * 1.6, d.z], [d.s * 1.5, d.z + 3], [d.s * 0.8, 12], [0, 25]]);
       const safe = () => { s.saved++; g.ui.pop(s.saved < 5 ? 'Run!' : 'All five'); play('good'); g.heal(8); }, more = () => { if (++s.out < 5) g.send([['earth', 'walker', 2], ...(s.out > 2 ? [['roof', 'leaper', 1]] : [])]); };
       const kid = dt => { // on his back until something hits him
-        const P = g.pl, c = child; if (c.mode === 'ride') { if (['hurt', 'held', 'dead'].includes(P.state)) { c.mode = 'wait'; P.burden = 1; c.sore = 0.8; c.p.set(P.p.x - Math.sin(P.yaw) * 0.5, P.p.y, P.p.z - Math.cos(P.yaw) * 0.5); g.ui.pop('The child fell'); g.say('gasp', { ...c.p, scale: 1 }, { rate: 1.6, gain: 1.4 }); } else if (Math.hypot(P.p.x - KEEP[0], P.p.z - KEEP[1]) < 2) { c.mode = null; P.burden = 1; c.go(P.p.x, P.p.z, [[0, 13], [0, 25]]); safe(); } }
-        else if (c.mode === 'wait' && (c.sore = (c.sore || 0) - dt) <= 0 && far(g, c.p.x, c.p.z) < 1.1 && !P.air && P.state === 'move' && !P.load) { c.mode = 'ride'; P.burden = 0.84; c.rig.blend(0.2); g.ui.pop('Hold on'); g.say('cloth', P.p); g.ui.tip('child'); }
-        if (c.mode === 'ride') { const r = P.state === 'dodge' ? 0.05 : 0.24, a = P.yaw + P.spin; c.p.set(P.p.x - Math.sin(a) * r, P.p.y + (P.state === 'dodge' ? 0.25 : 0.62), P.p.z - Math.cos(a) * r); c.yaw = a; c.hold(RIDE, dt); } else if (c.mode === 'wait') { c.yaw = Math.atan2(P.p.x - c.p.x, P.p.z - c.p.z); c.hold(COWER, dt); if ((c.cry = (c.cry || 0) - dt) <= 0) { c.cry = 2.4; g.say('gasp', { ...c.p, scale: 1 }, { rate: 1.6 }); } }
+        const P = g.pl, c = child; if (c.mode === 'ride') { if (['hurt', 'held', 'dead'].includes(P.state)) { c.mode = 'wait'; ride.down(); P.burden = 1; c.sore = 0.8; c.p.set(P.p.x - Math.sin(P.yaw) * 0.5, P.p.y, P.p.z - Math.cos(P.yaw) * 0.5); g.ui.pop('The child fell'); g.say('gasp', { ...c.p, scale: 1 }, { rate: 1.6, gain: 1.4 }); } else if (Math.hypot(P.p.x - KEEP[0], P.p.z - KEEP[1]) < 2) { c.mode = null; ride.down(); P.burden = 1; c.go(P.p.x, P.p.z, [[0, 13], [0, 25]]); safe(); } }
+        else if (c.mode === 'wait' && (c.sore = (c.sore || 0) - dt) <= 0 && far(g, c.p.x, c.p.z) < 1.1 && !P.air && P.state === 'move' && !P.load) { c.mode = 'ride'; P.burden = 0.84; ride.up(); g.ui.pop('Hold on'); g.say('cloth', P.p); g.ui.tip('child'); }
+        if (c.mode === 'wait') { c.yaw = Math.atan2(P.p.x - c.p.x, P.p.z - c.p.z); c.hold(COWER, dt); if ((c.cry = (c.cry || 0) - dt) <= 0) { c.cry = 2.4; g.say('gasp', { ...c.p, scale: 1 }, { rate: 1.6 }); } }
       };
       const open = d => {
         d.open = true; if (d.kind === 'child') { child.p.set(d.x - d.s * 0.9, 0, d.z); child.p.y = ground(child.p.x, child.p.z, G).y; child.mode = 'wait'; child.rig.root.visible = true; g.ui.pop('A child!'); more(); return; }
@@ -94,7 +95,7 @@ export const MISSIONS = [
         after(dt) { folk.forEach(f => f.update(dt)); kid(dt); },
         contact(m, fx, fz) {
           let n = 0; for (const d of doors) { if (d.open || far(g, d.x, d.z) > Math.max(2, m.range - 0.3) || (d.x - g.pl.p.x) * fx + (d.z - g.pl.p.z) * fz < 0.25) continue; n++; g.fx.wood(d.x - d.s * 0.2, 0.4, d.z); play('wood'); play('heavy'); g.shake(0.25); const foot = m.kick || m.up === 5.2; if ((d.hp -= d.kind === 'barred' ? (foot ? 2.6 : 0.6) : m.dmg / 14) <= 0) open(d); } return n; },
-        mark() { if (child.mode === 'ride') return [KEEP[0], 1.2, KEEP[1]]; const l = [...doors.filter(d => !d.open), ...(child.mode === 'wait' ? [child.p] : [])].sort((a, b) => far(g, a.x, a.z) - far(g, b.x, b.z)); return l[0] ? [l[0].x, 1.4, l[0].z] : null; }, leave() { folk.forEach(f => gone(f.rig.root, g.scene)); g.pl.burden = 1; }, extra: () => s.time >= 45 };
+        mark() { if (child.mode === 'ride') return [KEEP[0], 1.2, KEEP[1]]; const l = [...doors.filter(d => !d.open), ...(child.mode === 'wait' ? [child.p] : [])].sort((a, b) => far(g, a.x, a.z) - far(g, b.x, b.z)); return l[0] ? [l[0].x, 1.4, l[0].z] : null; }, leave() { ride.down(); folk.forEach(f => gone(f.rig.root, g.scene)); g.pl.burden = 1; }, extra: () => s.time >= 45 };
     }),
   M(0, 'The Ox Cart', 'Bring it over the bridge', 'village', 'dawn', [2.6, 9.5], 'Keep the cart above 70% health', 'The last families leave at dawn, on one cart, behind one tired ox.',
     [{ at: [4.6, 1.5, 1.5], at2: [3.6, 1.3, 3.2], to: [0, 1.2, 7], sec: 4.2, say: 'At first light the last cart was loaded.' }, { at: [7, 5, -60], at2: [5, 4, -62], to: [0, 0.5, -72], sec: 3.6, say: 'Over the river they would be safe. If they got that far.' }],
