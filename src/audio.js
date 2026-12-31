@@ -31,16 +31,23 @@ export function suspend(on) { if (D) on ? D.ctx.suspend() : D.ctx.resume(); }
 
 // ---------- the bank ----------
 const raw = fetch(import.meta.env.BASE_URL + 'snd/bank.bin?v=2').then(r => { if (!r.ok) throw Error('bank'); return r.arrayBuffer(); }).catch(() => null); let bank = null, tuned = {};
+/** A clay jar breaking: one dull knock, a spray of cracks, then pieces ticking on the ground. */
+function pot(take) {
+  const sr = 32000, n = Math.floor(sr * 0.8), b = new AudioBuffer({ length: n, sampleRate: sr }), d = b.getChannelData(0), ring = (at, amp, f, fall) => { const s = Math.floor(at * sr), p = Math.random() * 6; for (let i = s; i < n; i++) { const t = (i - s) / sr, e = Math.exp(-t * fall); if (e < 0.002) break; d[i] += amp * e * Math.sin(6.283 * f * t + p) * Math.min(1, t * 3000); } };
+  ring(0, 0.5, 190 + take * 25, 38); let y = 0; for (let i = 0; i < n; i++) { const t = i / sr, w = Math.random() * 2 - 1; y += (w - y) * 0.55; d[i] += (w - y * 0.4) * 0.55 * Math.exp(-t * 42) + y * 0.12 * Math.exp(-t * 11); }
+  for (let i = 0; i < 26; i++) { const at = i < 9 ? Math.random() * 0.03 : 0.04 + Math.random() ** 1.5 * 0.5, k = i < 9 ? 0.16 : 0.13 * Math.exp(-at * 3.5), f = 900 + Math.random() * 2600; ring(at, k, f, 55 + Math.random() * 50); ring(at, k * 0.55, f * 2.63, 90); }
+  let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); for (let i = 0; i < n; i++) d[i] *= 0.85 / m; return b;
+}
 async function loadBank() {
   const buf = await raw; if (!buf || bank) return; const n = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), pcm = new Int16Array(buf, 4 + n), out = {};
-  for (const k in h.snd) out[k] = h.snd[k].map(([at, len]) => { const b = new AudioBuffer({ length: len, sampleRate: h.rate[k] }), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = pcm[at + i] / 32768; return b; }); tuned = h.note; bank = out;
+  for (const k in h.snd) out[k] = h.snd[k].map(([at, len]) => { const b = new AudioBuffer({ length: len, sampleRate: h.rate[k] }), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = pcm[at + i] / 32768; return b; }); tuned = h.note; out.clay = [0, 1, 2].map(pot); bank = out;
 }
 // loudness, pitch spread, how many at once, seconds between two, share sent to the room, and who is speaking (one throat makes one sound at a time)
 const HOW = {
   kiai: [0.95, 0.03, 1, 1.1, 0.5, 'monk'], kiaiBig: [1.1, 0.025, 1, 0.8, 0.7, 'monk'], pain: [0.9, 0.04, 1, 0.3, 0.4, 'monk'], strain: [0.7, 0.03, 1, 0.95, 0.3, 'monk'], fallen: [1.05, 0.02, 1, 1, 0.9, 'monk'],
   groan: [0.62, 0.09, 2, 0.7, 0.8], shriek: [0.7, 0.06, 2, 0.9, 0.8], gasp: [0.55, 0.08, 2, 0.12, 0.5], die: [0.62, 0.08, 2, 0.22, 0.8], roar: [1.1, 0.03, 1, 0.9, 0.9, 'boss'], snarl: [0.85, 0.05, 1, 0.5, 0.7, 'boss'],
   hit: [1, 0.05, 3, 0.035, 0.35], heavy: [1.05, 0.04, 2, 0.06, 0.55], kick: [1, 0.05, 2, 0.05, 0.4], thud: [0.8, 0.08, 2, 0.11, 0.4], swing: [0.8, 0.07, 2, 0.06, 0.2], sweep: [0.9, 0.05, 2, 0.08, 0.25], twirl: [0.75, 0.04, 1, 0.4, 0.2], cloth: [0.7, 0.08, 2, 0.08, 0.15],
-  wood: [0.95, 0.06, 2, 0.1, 0.5], splash: [0.9, 0.06, 2, 0.12, 0.5], stone: [1, 0.05, 2, 0.12, 0.6], gong: [1.15, 0, 1, 0.8, 0.9], stepDirt: [0.75, 0.08, 2, 0.12, 0.15], stepStone: [0.7, 0.08, 2, 0.12, 0.35], stepWood: [0.75, 0.07, 2, 0.12, 0.3],
+  clay: [0.8, 0.09, 3, 0.04, 0.35], wood: [0.95, 0.06, 2, 0.1, 0.5], splash: [0.9, 0.06, 2, 0.12, 0.5], stone: [1, 0.05, 2, 0.12, 0.6], gong: [1.15, 0, 1, 0.8, 0.9], stepDirt: [0.75, 0.08, 2, 0.12, 0.15], stepStone: [0.7, 0.08, 2, 0.12, 0.35], stepWood: [0.75, 0.07, 2, 0.12, 0.3],
 };
 let busy = {}, lastAt = {}, lastN = {}, throat = {}, crowd = [];
 function take(name) { const set = bank[name]; let n = Math.floor(Math.random() * set.length); if (set.length > 1 && n === lastN[name]) n = (n + 1) % set.length; lastN[name] = n; return n; } // never the same take twice running

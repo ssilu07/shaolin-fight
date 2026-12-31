@@ -1,6 +1,7 @@
 // The temple: courtyard, gate, pond, great stairs and the bell pavilion.
 // North is -Z. The courtyard is at y=0; the stairs climb to a terrace at y=9.
 import * as THREE from 'three';
+import { Props } from './props.js';
 import { Collector, zone, mat, rng, lerp, clamp, wind, surface, worldTex } from './art.js';
 
 export const TOP = 9, POND = { x: 10.2, z: -7.4, rx: 4, rz: 3 }, STAIR = { x: 4.3, z0: -12, z1: -30 }, BELL = { x: 0, z: -44.6, r: 1.75 }, LOG = { z: -38.6, pivot: TOP + 6.2, len: 4.85 };
@@ -29,7 +30,7 @@ export function confine(p, pz, r = 0.4) {
 }
 /** Would the camera be inside something here? */
 export function camHits(x, y, z) {
-  for (const s of solids) if (!s.off && s.r < 0.7 && y > (s.y > 1 ? TOP : -1) && y < (s.y > 1 ? TOP + 7 : 2.3) && Math.hypot(x - s.x, z - s.z) < s.r + 0.12) return true; // posts and training dummies
+  for (const s of solids) if (!s.off && s.r < 0.7 && y > (s.y > 1 ? TOP : -1) && y < (s.y > 1 ? TOP + 7 : s.h || 2.3) && Math.hypot(x - s.x, z - s.z) < s.r + 0.12) return true; // posts and training dummies
   if (z > STAIR.z0) return y < 0.25 || (Math.abs(x) > 15.1 && y < 4.6) || (z > 14.7 && y < 5.5);
   if (z > STAIR.z1) return Math.abs(x) < 5.4 ? y < (-12 - z) * 0.5 + 0.5 : y < hill(z) + 1.5;
   return y < TOP + 0.3 || Math.hypot(x - BELL.x, z - BELL.z) < 2.1 && y < TOP + 5.6;
@@ -192,6 +193,7 @@ export function buildWorld(scene) {
   // breakable training dummies
   const dg = dummyGeometry(), dm = surface({ scale: 0.9, grain: 1 });
   [[-11.5, 9], [-8.2, 10.6], [-4.8, 11.8], [5.2, 11.6], [8.6, 10.2], [11.8, 7.6], [-12.4, 4.2], [-12.6, -1.5], [-11.6, -6.6]].forEach(([x, z], i) => { const m = add(new THREE.Mesh(dg, dm)); m.position.set(x, 0, z); m.rotation.y = i * 1.3 + Math.PI; m.castShadow = m.receiveShadow = true; const s = { x, z, r: 0.36, y: 0 }; solids.push(s); W.dummies.push({ mesh: m, solid: s, hp: 2, wob: 0 }); });
+  const props = W.props = new Props(W, solids, ground); for (const [x, z, k, h] of [[-14.4, 12.9, 1.2, 'water'], [-13.6, 13.6, 0.9], [-12.7, 13.9, 1, 'grain'], [14.3, 13.1, 1.1, 'grain'], [13.5, 13.8, 0.85], [8.2, 14.4, 1.05, 'water'], [-8.6, 14.4, 1.05, 'water'], [-14.4, 1.6, 1.15, 'grain'], [-14.2, 0.7, 0.8], [14.4, 3.0, 1, 'water'], [14.2, 3.8, 0.8], [-9.0, -10.6, 1.1, 'water'], [-9.8, -10.4, 0.85], [-14.3, -9.6, 1.1, 'grain'], [-14.3, 6.6, 0.9, 'grain'], [14.3, -2.6, 0.95, 'water']]) props.jar(x, z, k, h);
   // gate doors
   W.doors = [-1, 1].map(s => { const D = new Collector(4); D.box(2.7, 3.7, 0.16, -s * 1.35, 1.95, 0, '#9c2a24'); for (let i = 0; i < 4; i++) D.box(2.7, 0.14, 0.24, -s * 1.35, 0.5 + i * 0.98, 0, RED_D); for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) D.ball(0.07, 0.07, 0.07, -s * (0.35 + i * 0.5), 0.75 + j * 0.65, -0.1, '#d9a441', 7); const m = add(D.mesh(mPaint)); m.position.set(s * 2.74, 0, 16); return m; });
   W.gateOpen = 0; W.gateTarget = 0;
@@ -214,7 +216,7 @@ export function buildWorld(scene) {
 
   { const haze = W.haze = { value: new THREE.Vector4(1, 1, 1, 0) }; sky.material.onBeforeCompile = s => { s.uniforms.haze = haze; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHi;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHi = position.y;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHi; uniform vec4 haze;').replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, haze.rgb, haze.a * (1. - .45 * smoothstep(-50., 70., vHi)));\n#include <opaque_fragment>'); }; }
   W.moveSky = cam => sky.position.set(cam.x * 0.92, cam.y * 0.8 + 62, cam.z * 0.92); W.skyCaps = [cap.material, low.material];
-  W.reset = () => { for (const d of W.dummies) { d.mesh.visible = true; d.solid.off = false; d.hp = 2; d.wob = 0; } W.gateOpen = W.gateTarget = 0; W.swing = W.swingV = 0; };
+  W.reset = () => { props.reset(); for (const d of W.dummies) { d.mesh.visible = true; d.solid.off = false; d.hp = 2; d.wob = 0; } W.gateOpen = W.gateTarget = 0; W.swing = W.swingV = 0; };
   /** Advance moving parts. Returns 'gong' on the frame the log meets the bell. */
   W.update = (dt, cam) => {
     let ev = null; wind.value += dt; W.gateOpen += (W.gateTarget - W.gateOpen) * Math.min(1, dt * 7); W.doors[0].rotation.y = -W.gateOpen * 1.75; W.doors[1].rotation.y = W.gateOpen * 1.75;
