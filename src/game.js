@@ -6,7 +6,7 @@ import { tap } from './buzz.js';
 import { Fires } from './fire.js';
 import { Walls } from './walls.js';
 import { Tracks } from './tracks.js';
-import { here, ground, confine, camHits, solids } from './places.js';
+import { here, ground, confine, camHits, lensHits, solids } from './places.js';
 import { clamp, lerp } from './art.js';
 import { input } from './input.js';
 import { play, setIntensity } from './audio.js';
@@ -453,7 +453,7 @@ export class Game {
     if (P.state === 'dead' || (this.ended && P.state === 'calm')) c.yaw += dt * 0.25;
     const st = ground(P.p.x, P.p.z, G).kind === 'stairs' && !P.air ? 0.1 * Math.cos(c.yaw) : 0, pitch = clamp(c.pitch + st, -0.3, 1), wide = this.alive > 4 ? 0.8 : 0, fit = this.camera.aspect < 1 ? 1.35 : 1, bossOn = this.boss?.alive ? 1 : 0; c.dist = lerp(c.dist, (3.9 + wide + bossOn) * fit, dt * 2);
     const tx = P.p.x, ty = P.p.y + 1.42, tz = P.p.z; t.x = lerp(t.x, tx, Math.min(1, dt * 14)); t.y = lerp(t.y, ty, Math.min(1, dt * 9)); t.z = lerp(t.z, tz, Math.min(1, dt * 14)); if (t.distanceTo(P.p) > 9) t.set(tx, ty, tz);
-    const cp = Math.cos(pitch), dx = -Math.sin(c.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(c.yaw) * cp; let L = 0.6; while (L < c.dist && !camHits(t.x + dx * (L + 0.25), t.y + dy * (L + 0.25), t.z + dz * (L + 0.25))) L += 0.12; c.len = c.len === undefined || L < c.len ? L : lerp(c.len, L, Math.min(1, dt * 4));
+    const cp = Math.cos(pitch), dx = -Math.sin(c.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(c.yaw) * cp; let L = 0.6; while (L < c.dist && !lensHits(t.x + dx * (L + 0.25), t.y + dy * (L + 0.25), t.z + dz * (L + 0.25))) L += 0.12; c.len = c.len === undefined || L < c.len ? L : lerp(c.len, L, Math.min(1, dt * 4));
     if (this.gone) { t.y = Math.max(t.y - dt * 2, -8); }
     c.shake = Math.max(0, c.shake - dt * 1.9); const q = c.shake * c.shake * 0.34, n = () => (Math.random() - 0.5) * q; this.camera.position.set(t.x + dx * c.len + n(), t.y + dy * c.len + n(), t.z + dz * c.len + n()); this.camera.lookAt(t.x, t.y + 0.12, t.z); frame(this);
   }

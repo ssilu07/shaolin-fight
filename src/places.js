@@ -30,7 +30,7 @@ const Temple = {
 };
 export const PLACES = { temple: Temple, village, forest, river, cave, snow, desert, harbour, market, forge, sky: heaven };
 export let here = Temple, solids = temple.solids;
-export const ground = (x, z, o) => here.ground(x, z, o), confine = (p, pz, r) => here.confine(p, pz, r), camHits = (x, y, z) => here.camHits(x, y, z);
+export const ground = (x, z, o) => here.ground(x, z, o), confine = (p, pz, r) => here.confine(p, pz, r), camHits = (x, y, z) => here.camHits(x, y, z), lensHits = (x, y, z) => (here.lensHits || here.camHits)(x, y, z);
 
 /** Hours of the day. fig: how the painted figures take the light (deepest shade, lift, share of the light's own colour). */
 export const MOODS = {
