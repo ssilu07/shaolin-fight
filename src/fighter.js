@@ -38,8 +38,11 @@ export async function loadCharacters(renderer) {
 export const mood = { value: new THREE.Vector3(0.4, 1, 0) };
 /** Light that wraps past the terminator and a cool sky edge, so skin and cloth read as solid under one sun. */
 export function soften(m, wrap, warm, rim, glint = 0, { paint = 0.72, tint = 1, glow = 0, crisp = 0 } = {}) {
-  m.onBeforeCompile = s => {
-    s.uniforms.uMood = mood; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uMood;')
+  const ash = m.userData.ash = { value: 0 }; m.onBeforeCompile = s => {
+    s.uniforms.uAsh = ash; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAsh;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAsh = position;');
+    s.uniforms.uMood = mood; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uMood; uniform float uAsh; varying vec3 vAsh;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        float ashN = 1.; if (uAsh > 0.) { vec3 q = vAsh; ashN = .5 + .20 * sin(q.x * 23. + 2. * sin(q.y * 17.)) * sin(q.y * 21. + 2. * sin(q.z * 19.)) + .18 * sin(q.z * 47. + q.x * 31.) * sin(q.y * 53. - q.x * 29.) + .12 * sin(q.x * 131. + q.z * 97.) * sin(q.y * 143.) - uAsh * 1.08; if (ashN < 0.) discard; }`)
       .replace('#include <opaque_fragment>', `
         #if NUM_DIR_LIGHTS > 0
           float ndl = dot(normal, directionalLights[0].direction), wr = max(0., (ndl + ${wrap.toFixed(2)}) / ${(1 + wrap).toFixed(2)}) - max(0., ndl);
@@ -56,9 +59,10 @@ export function soften(m, wrap, warm, rim, glint = 0, { paint = 0.72, tint = 1, 
           float edge = abs(dot(normal, normalize(vViewPosition))); outgoingLight *= mix(.30, 1., smoothstep(.10, .30, edge));
           ${glow ? 'if (vColor.r > .55 && vColor.g < .45 && vColor.b < .36) outgoingLight = vColor * vec3(3.2, 1.5, 1.2);' : ''}
         }
+        if (uAsh > 0.) { outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(.3, .5, .2))) * .55, min(1., uAsh * 2.5)); outgoingLight += vec3(1.3, .42, .10) * smoothstep(.055, .0, ashN); } // greys, then the edge glows as it goes
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'soft' + wrap + warm + rim + glint + paint + tint + glow + crisp; return m;
+  m.customProgramCacheKey = () => 'soft2' + wrap + warm + rim + glint + paint + tint + glow + crisp; return m;
 }
 const PEASANT = ['#ffffff', '#b8c4d6', '#e8c9a8', '#c4d0b4', '#d8b8b0'];
 const TINT = ['#ffffff', '#e9eee0', '#ece8ee', '#efe8dc'];
@@ -156,6 +160,8 @@ export class Rig {
     if (this.shiver) for (let i = 7; i < 21; i++) this.p[i] += (Math.random() - 0.5) * this.shiver * (i < 15 ? 0.5 : 1);
     this.apply();
   }
+  /** Crumble: 0 whole, 1 gone. */
+  ash(k) { if (k === this.ashed) return; this.ashed = k; this.root.traverse(o => { if (!o.isMesh) return; if (o.material === INK || [o.material].flat().includes(INK)) { if (k > 0) { o.userData.inked ??= o.visible; o.visible = false; } else if (o.userData.inked !== undefined) { o.visible = o.userData.inked; delete o.userData.inked; } return; } for (const m of [o.material].flat()) if (m.userData.ash) m.userData.ash.value = k; o.userData.cast ??= o.castShadow; o.castShadow = o.userData.cast && k < 0.45; }); }
   glow(r, g, b) { for (const m of this.mats) m.emissive.setRGB(r, g, b); }
   /** Two bone reach. Leaves the joint in J and the end in E. */
   limb(S, target, len, zref, s, A, B) {
