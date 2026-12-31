@@ -1,4 +1,5 @@
 // The story, mission by mission: where it happens, what must be done, and what each star asks for.
+import { makeChild } from './child.js';
 import { Ride } from './ride.js';
 import * as THREE from 'three';
 import { Rig, giveHands, gait, stepLength, D } from './fighter.js';
@@ -70,7 +71,7 @@ export const MISSIONS = [
   M(0, 'Trapped', 'Five people are still inside', 'village', 'night', [0, 11], 'Save all five with 45 seconds left', 'The fire is quicker than the dead. Break the doors before the roofs come down.',
     [{ at: [-1, 2.2, -4], at2: [1, 1.8, -7], to: [-7, 1.6, -8], sec: 4.2, say: 'Behind the burning doors, someone is still calling.' }, { at: [2, 6, 13], at2: [0, 4.5, 8], to: [0, 1, -20], sec: 3.8, say: 'Five of them. And very little time.' }],
     (g, s) => {
-      g.world.burn(2); g.grabs = true; s.time = 140; s.saved = 0; s.out = 0; s.next = 4; const KEEP = [0, 10.4], doors = DOORS.filter(d => d.burnt), what = ['roof', 'child', 'plain', 'dead', 'barred'], folk = doors.map((d, i) => new Folk(g.scene, what[i] === 'child' ? 4 : i + 1, what[i] === 'child' ? 0.68 : 1)), child = folk[1], ride = new Ride(g.rig, child.rig, g.scene); child.rig.bones[4].scale.setScalar(1.22); giveHands(child.rig); doors.forEach((d, i) => { d.kind = what[i]; d.folk = folk[i]; if (d.kind === 'barred') d.hp = 5; });
+      g.world.burn(2); g.grabs = true; s.time = 140; s.saved = 0; s.out = 0; s.next = 4; const KEEP = [0, 10.4], doors = DOORS.filter(d => d.burnt), what = ['roof', 'child', 'plain', 'dead', 'barred'], folk = doors.map((d, i) => new Folk(g.scene, what[i] === 'child' ? 4 : i + 1, what[i] === 'child' ? 0.68 : 1)), child = folk[1], ride = new Ride(g.rig, child.rig, g.scene); child.rig.bones[4].scale.setScalar(1.22); makeChild(child.rig); giveHands(child.rig); doors.forEach((d, i) => { d.kind = what[i]; d.folk = folk[i]; if (d.kind === 'barred') d.hp = 5; });
       const goal = () => g.ui.goal(child.mode === 'ride' ? `Carry the child back down the street   ${clock(s.time)}` : child.mode === 'wait' && s.saved >= 4 ? `Pick the child up   ${clock(s.time)}` : `Break the doors  ${s.saved}/5   ${clock(s.time)}`), run = d => d.folk.go(d.folk.p.x || d.x + d.s, d.folk.p.x ? d.folk.p.z : d.z, [[d.x - d.s * 1.6, d.z], [d.s * 1.5, d.z + 3], [d.s * 0.8, 12], [0, 25]]);
       const safe = () => { s.saved++; g.ui.pop(s.saved < 5 ? 'Run!' : 'All five'); play('good'); g.heal(8); }, more = () => { if (++s.out < 5) g.send([['earth', 'walker', 2], ...(s.out > 2 ? [['roof', 'leaper', 1]] : [])]); };
       const kid = dt => { // on his back until something hits him
