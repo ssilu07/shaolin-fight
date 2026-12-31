@@ -1,3 +1,4 @@
+import { Lesson } from './lesson.js';
 import { buzz, tap } from './buzz.js';
 import * as THREE from 'three';
 import '@fontsource/knewave/400.css';
@@ -61,12 +62,19 @@ const ui = {
   scene(on) { document.body.classList.toggle('scene', on); }, caption(t) { const c = $('caption'); c.textContent = t; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); },
   pop(t) { $('pop').textContent = t; popT = show($('pop'), 'on', 1100, popT); },
   tip(k) { $('tip').textContent = TIPS[k][input.touch ? 1 : 0] || TIPS[k][0]; tipT = show($('tip'), 'on', 7500, tipT); },
+  /** The training card: which step, what to do, how far along; and on a phone only the buttons met so far. */
+  lesson(o) {
+    const L = $('lesson'); document.body.classList.toggle('lesson', !!o); L.classList.toggle('on', !!o); $('swipe').className = o && input.touch && (o.id === 'move' || o.id === 'look') && !o.n ? 'on ' + o.id : '';
+    for (const b of document.querySelectorAll('[data-act]')) { const k = b.dataset.act; b.classList.toggle('unmet', !!o && !o.known.includes(k)); b.classList.toggle('new', !!o && o.n < o.need && (o.pad === k || (o.id === 'dive' && k === 'attack'))); } if (!o) return;
+    const [step, title, text, keys, pips] = L.children; step.textContent = `${o.i + 1} of ${o.of}`; title.textContent = o.title; text.textContent = o.text; keys.innerHTML = ''; pips.innerHTML = '';
+    if (input.touch) keys.textContent = o.touch; else for (const k of o.keys) { const e = document.createElement('kbd'); e.textContent = k; keys.append(e); } for (let i = 0; i < o.need; i++) { const e = document.createElement('i'); if (i < o.n) e.className = 'got'; pips.append(e); }
+  },
   mash(on) { $('mash').classList.toggle('on', on); },
   hit() { const h = $('hurt'); h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); },
   boss(name) { $('boss').classList.toggle('on', !!name); if (name) $('boss').firstElementChild.textContent = name; }, bossHp(v) { $('boss').style.setProperty('--v', Math.max(0, v)); },
   threat(i, a) { const e = $('threats').children[i]; if (a === null) { if (e.style.opacity !== '0') e.style.opacity = '0'; } else { e.style.opacity = '1'; e.style.transform = `translate(-50%,-50%) rotate(${a}rad) translateY(-31vmin)`; } },
   end(g, won) {
-    if (state !== 'play') return; const m = g.mission; let rec = false; if (g.score > save.best) { save.best = g.score; rec = true; } if (!m && g.wave + 1 > save.wave) save.wave = g.wave + 1;
+    if (state !== 'play') return; const m = g.mission; if (m?.lesson) return trained(); $('b-next').textContent = 'Next mission'; let rec = false; if (g.score > save.best) { save.best = g.score; rec = true; } if (!m && g.wave + 1 > save.wave) save.wave = g.wave + 1;
     const time = `${Math.floor(g.time / 60)}:${String(Math.floor(g.time % 60)).padStart(2, '0')}`; $('e-score').textContent = g.score.toLocaleString('en') + (rec ? ' (best)' : ''); $('e-kills').textContent = g.kills; $('e-combo').textContent = g.best; $('e-out').textContent = g.ringouts; $('e-time').textContent = time; $('e-stars').innerHTML = ''; $('e-gift').hidden = true; $('b-next').hidden = true; $('b-map2').hidden = !m; $('e-list').hidden = !!m; $('b-again').classList.toggle('main', !(m && won));
     if (!m) { $('e-title').textContent = `You held ${g.wave + 1} wave${g.wave ? 's' : ''}`; $('e-text').textContent = 'The mountain remembers.'; $('b-again').textContent = 'Play again'; again = () => endless(); store(); return screen('end'); }
     const before = total(), old = save.stars[m.i] || [0, 0, 0], got = won ? m.stars(g) : [0, 0, 0]; if (won) save.stars[m.i] = old.map((v, i) => v || got[i]); store(); const now = total(), last = m.i === MISSIONS.length - 1;
@@ -80,7 +88,7 @@ await Promise.all([loadCharacters(renderer), loadWorld(renderer), loadOx()]).cat
 const temple = buildWorld(scene); let world = temple; const fx = new FX(scene), game = new Game(scene, camera, world, fx, sun, ui);
 
 let state = 'menu', again = null, back = 'menu', lockedAt = 0;
-function screen(name) { state = name; for (const s of document.querySelectorAll('.sheet')) s.hidden = s.id !== name; document.body.dataset.state = name; input.active = name === 'play'; input.clear(); if (name !== 'play' && document.pointerLockElement) document.exitPointerLock(); if (name === 'menu') { $('b-start').textContent = total() ? 'Continue' : 'Begin the story'; $('m-best').textContent = save.best ? `Best score ${save.best.toLocaleString('en')}` + (save.wave ? `, ${save.wave} waves` : '') + (total() ? `, ${total()} stars` : '') : ''; } const f = document.querySelector(`#${name} .main:not([hidden])`); if (f && !phone) f.focus(); }
+function screen(name) { state = name; for (const s of document.querySelectorAll('.sheet')) s.hidden = s.id !== name; document.body.dataset.state = name; if (name === 'pause') { const l = !!game.mission?.lesson; $('b-leave2').hidden = !l; $('b-map').hidden = l; } input.active = name === 'play'; input.clear(); if (name !== 'play' && document.pointerLockElement) document.exitPointerLock(); if (name === 'menu') { $('b-start').textContent = total() ? 'Continue' : 'Begin the story'; $('m-best').textContent = save.best ? `Best score ${save.best.toLocaleString('en')}` + (save.wave ? `, ${save.wave} waves` : '') + (total() ? `, ${total()} stars` : '') : ''; } const f = document.querySelector(`#${name} .main:not([hidden])`); if (f && !phone) f.focus(); }
 const total = () => Object.values(save.stars).flat().reduce((a, b) => a + b, 0), open_ = i => i === 0 || !!save.stars[i - 1]?.[0];
 let place = 'temple', busy = false;
 /** Go to a place at an hour of the day. The first visit builds it, behind a short card. */
@@ -93,6 +101,13 @@ function clean() { audio.unlock(); ui.boss(null); ui.goal(null); ui.bar(null); u
 async function play(i, { quick } = {}) {
   clean(); const d = MISSIONS[i]; await card(d.title, async () => { await loadOx(); await travel(d.place, d.mood); game.perk = perks(total()); game.reset('mission', new Mission(i)); await renderer.compileAsync(scene, camera); warm(); screen('play'); if (quick) game.mission.begin(game); else game.playCut(d.shots); }); if (state === 'play') grab();
 }
+/** Training. Offered by itself the first time, and from the menu whenever wanted. */
+async function train() { clean(); await card('Training', async () => { await travel('temple', 'day'); game.perk = perks(total()); game.reset('mission', new Lesson()); await renderer.compileAsync(scene, camera); warm(); screen('play'); game.mission.begin(game); }); if (state === 'play') grab(); }
+function trained() {
+  save.tut = 1; store(); $('e-title').textContent = 'You are ready'; $('e-text').textContent = 'You can train again from the main menu.'; $('e-stars').innerHTML = ''; for (const id of ['e-gift', 'e-list', 'b-map2']) $(id).hidden = true;
+  $('b-next').hidden = false; $('b-next').textContent = total() ? 'Mountain map' : 'Begin the story'; $('b-next').onclick = async () => { await home(); map(); }; $('b-again').textContent = 'Train again'; $('b-again').classList.remove('main'); again = () => train(); screen('end');
+}
+const leave = async () => { save.tut = 1; store(); await home(); map(); };
 async function endless() { clean(); await card('The courtyard', async () => { await travel('temple', 'day'); game.reset('endless'); await renderer.compileAsync(scene, camera); warm(); screen('play'); }); grab(); }
 async function home() { audio.suspend(false); clean(); if (place !== 'temple') await card('Back to the mountain', async () => { await travel('temple', 'day'); game.reset('title'); }); else { await travel('temple', 'day'); game.reset('title'); } }
 /** The mountain, with every mission on its road. */
@@ -106,8 +121,8 @@ function map(pick, page) {
 function pause(why) { if (state === 'play' && !game.ended) { if (why === 'lock' && performance.now() - lockedAt < 400) return; screen('pause'); audio.suspend(true); } else if (state === 'pause' && why !== 'lock') resume(); }
 function resume() { audio.suspend(false); screen('play'); lockedAt = performance.now(); if (!input.touch) { try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch { /* same as above */ } } }
 bindInput(renderer.domElement, pause); document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-$('b-north').onclick = () => { map(chosen, 1); $('b-south').focus({ preventScroll: true }); }; $('b-south').onclick = () => { map(chosen, 0); $('b-north').focus({ preventScroll: true }); }; $('b-start').onclick = () => { audio.unlock(); map(); }; $('b-endless').onclick = endless; $('b-resume').onclick = resume; $('b-pause').onclick = () => pause(); $('b-again').onclick = () => again?.(); $('b-go').onclick = () => play(chosen); $('b-back').onclick = () => screen('menu'); $('b-skip').onclick = () => game.endCut();
-$('b-restart').onclick = () => { audio.suspend(false); if (game.mission) play(game.mission.i, { quick: true }); else endless(); };
+$('b-north').onclick = () => { map(chosen, 1); $('b-south').focus({ preventScroll: true }); }; $('b-south').onclick = () => { map(chosen, 0); $('b-north').focus({ preventScroll: true }); }; $('b-start').onclick = () => { audio.unlock(); if (save.tut || total()) map(); else train(); }; $('b-train').onclick = train; $('b-leave').onclick = $('b-leave2').onclick = leave; $('b-endless').onclick = endless; $('b-resume').onclick = resume; $('b-pause').onclick = () => pause(); $('b-again').onclick = () => again?.(); $('b-go').onclick = () => play(chosen); $('b-back').onclick = () => screen('menu'); $('b-skip').onclick = () => game.endCut();
+$('b-restart').onclick = () => { audio.suspend(false); if (game.mission?.lesson) train(); else if (game.mission) play(game.mission.i, { quick: true }); else endless(); };
 for (const id of ['b-map', 'b-map2']) $(id).onclick = async () => { const m = game.mission; await home(); map(m && save.stars[m.i]?.[0] && m.i < MISSIONS.length - 1 && !save.stars[m.i + 1]?.[0] ? m.i + 1 : m?.i); };
 for (const b of document.querySelectorAll('[data-home]')) b.onclick = async () => { await home(); screen('menu'); };
 for (const b of document.querySelectorAll('[data-settings]')) b.onclick = () => { back = state; screen('settings'); }; $('s-back').onclick = () => { store(); screen(back); };
@@ -140,4 +155,4 @@ function pace(slow) {
 game.update(0.016); renderer.compile(scene, camera); for (const f of game.foes) f.rig.root.visible = false;
 screen('menu'); loading.classList.remove('on'); requestAnimationFrame(frame);
 if (import.meta.env.DEV) import('./debug.js').then(d => { window.__motion = () => d.motion(window.__lb); window.__strip = (...a) => d.strip(window.__lb, ...a); window.__sheet = (...a) => d.sheet(window.__lb, ...a); window.__quest = (i, o) => d.quest(window.__lb, i, o); window.__view = shots => d.sheet(window.__lb, shots, 3, 400, 280); window.__moves = (...a) => d.moves(window.__lb, ...a); import('./film.js').then(f => { window.__lb.guard = () => f.ready(0); }); import('./fighter.js').then(F => { window.__cast = (l, ...a) => d.cast(window.__lb, l, F, F.Rig, ...a); window.__poses = (l, ...a) => d.poses(window.__lb, l, F, ...a); window.__faces = (l, ...a) => d.faces(window.__lb, l, F, ...a); window.__clips = (l, ...a) => d.clips(window.__lb, l, F, ...a); }); });
-if (import.meta.env.DEV) window.__lb = { audio, hold(v) { held = v; }, game, input, start(mode) { clean(); game.reset(mode); screen('play'); }, play, map, travel, MISSIONS, sky: c => temple.moveSky(c), get world() { return world; }, screen, renderer, scene, camera, save, step(sec, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) game.update(dt); } };
+if (import.meta.env.DEV) window.__lb = { audio, hold(v) { held = v; }, game, input, start(mode) { clean(); game.reset(mode); screen('play'); }, play, train, map, travel, MISSIONS, sky: c => temple.moveSky(c), get world() { return world; }, screen, renderer, scene, camera, save, step(sec, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) game.update(dt); } };

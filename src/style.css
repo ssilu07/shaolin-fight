@@ -59,3 +59,16 @@ dl { display: grid; grid-template-columns: auto auto; gap: 3px 34px; margin: 4px
 #b-north svg { animation: lead 1.1s ease-in-out infinite alternate; } @keyframes lead { from { transform: translateX(-5px); } to { transform: translateX(6px); } }
 @media (max-width: 560px), (max-height: 520px) { #land .turn { padding: 7px 10px 8px; font-size: 14px; } #land .turn b { font-size: 17px; } #land .turn svg { width: 40px; height: 36px; } }
 @media (prefers-reduced-motion: reduce) { #b-north svg { animation: none; } }
+
+/* Training: one card at the top, the new button lit, the ones not met yet put away. */
+#lesson { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); width: max-content; max-width: min(460px, 52vw); padding: 9px 26px 12px; background: #16282be0; text-align: center; opacity: 0; transition: opacity .3s; clip-path: polygon(1% 4%, 99% 0, 100% 95%, 0 100%); } #lesson.on { opacity: 1; }
+#lesson small { display: block; font-size: 15px; opacity: .8; } #lesson b { display: block; font: 400 30px/1.1 var(--brush); color: #ffd35c; } #lesson p { margin: 2px 0 0; font-size: 19px; line-height: 1.25; }
+.keys_ { margin-top: 5px; font-weight: 800; color: #ffd35c; } .keys_:empty { display: none; } .keys_ kbd { color: var(--cream); margin: 0 3px; font-size: 16px; padding: 3px 10px; }
+.pips { display: flex; justify-content: center; gap: 7px; margin-top: 7px; } .pips i { width: 30px; height: 7px; background: #4a6467; } .pips i.got { background: #ffd35c; }
+.lesson #score, .lesson #tip, .lesson #combo { display: none; } #b-leave { display: none; pointer-events: auto; border: 0; border-radius: 9px; background: #1c2a2c9e; color: var(--cream); font: 17px var(--brush); padding: 0 14px; height: 42px; } .lesson.touch #b-leave { display: block; }
+#pad button.unmet { opacity: 0 !important; pointer-events: none; } #pad button.new { background: var(--saffron); border-color: #ffd35c; animation: ring .7s ease-in-out infinite alternate; } @keyframes ring { from { box-shadow: 0 0 0 0 #ffd35ccc; } to { box-shadow: 0 0 0 12px #ffd35c33; } }
+#swipe { display: none; position: absolute; bottom: 20%; width: 120px; height: 120px; border-radius: 50%; border: 3px dashed #fff3d9a0; } #swipe.on { display: block; } #swipe.move { left: 13%; } #swipe.look { right: 20%; } #swipe i { position: absolute; left: 34px; top: 34px; width: 46px; height: 46px; border-radius: 50%; background: #ffd35ccc; animation: thumb 1.5s ease-in-out infinite; } #swipe.look i { animation-name: thumbx; }
+@keyframes thumb { 0%, 15% { transform: none; } 55%, 80% { transform: translateY(-42px); } 100% { transform: none; } } @keyframes thumbx { 0%, 100% { transform: translateX(-42px); } 50% { transform: translateX(42px); } }
+@media (max-height: 520px) and (orientation: landscape) { #lesson { left: max(20px, env(safe-area-inset-left)); top: 56px; transform: none; padding: 5px 20px 8px; max-width: 33vw; } .lesson #pop { top: 20%; } #swipe { bottom: 4%; width: 100px; height: 100px; } #swipe i { left: 24px; top: 24px; } #lesson b { font-size: 23px; } #lesson p { font-size: 16px; } #lesson small { font-size: 13px; } .pips { margin-top: 4px; } }
+@media (orientation: portrait) { #lesson { top: 78px; max-width: 88vw; } }
+@media (prefers-reduced-motion: reduce) { #pad button.new, #swipe i { animation: none; } }
