@@ -1,0 +1,333 @@
+// Combat, enemies, stages and camera.
+import * as THREE from 'three';
+import { Rig, M, D, N, CLIP, play as clip, gait, stepLength, track, mix, nudge } from './fighter.js';
+import { ground, confine, camHits, solids, inPond, POND, STAIR, TOP, BELL, LOG } from './world.js';
+import { clamp, lerp } from './art.js';
+import { input } from './input.js';
+import { play, setIntensity } from './audio.js';
+import { film, ready, wheel } from './film.js';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a, b) => a + Math.random() * (b - a);
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), turn = (a, b, k) => a + wrap(b - a) * Math.min(1, k), G = {};
+const SLOPE = Math.atan(0.5);
+
+const MOVES = { // at = game seconds to frames of the recording; hit = moment of contact, next = when the following move may start
+  s1: { clip: 'slashA', at: [[0, 5], [0.1, 9], [0.19, 13], [0.36, 18], [0.62, 26]], hit: 0.175, next: 0.3, end: 0.5, range: 2.5, arc: 2.6, dmg: 11, kb: 2.6, sfx: 'swing' },
+  s2: { clip: 'slashC', at: [[0, 3], [0.17, 9], [0.32, 14], [0.6, 21]], hit: 0.165, next: 0.29, end: 0.48, range: 2.5, arc: 2.6, dmg: 11, kb: 2.6, side: 1, sfx: 'swing' },
+  s2b: { clip: 'slashB', at: [[0, 2], [0.17, 8.5], [0.32, 13], [0.6, 20]], hit: 0.165, next: 0.29, end: 0.48, range: 2.5, arc: 2.6, dmg: 11, kb: 2.6, side: 1, sfx: 'swing' },
+  s3: { clip: 'thrust', at: [[0, 8], [0.2, 17], [0.3, 20.5], [0.44, 24], [0.7, 34]], hit: 0.19, next: 0.36, end: 0.55, range: 3.1, arc: 1.0, dmg: 15, kb: 5, sfx: 'swing' },
+  s4: { clip: 'smash', at: [[0, 5], [0.21, 13], [0.3, 17.5], [0.46, 21], [0.8, 32]], hit: 0.285, next: 0.5, end: 0.66, range: 2.8, arc: 2.2, dmg: 24, kb: 6, up: 5, fling: true, sfx: 'heavy', slam: true },
+  kick: { clip: 'kick', at: [[0, 9], [0.17, 17.5], [0.26, 20.5], [0.4, 28], [0.6, 38]], hit: 0.17, next: 0.36, end: 0.48, range: 2.0, arc: 1.7, dmg: 9, kb: 11.5, up: 5.2, fling: true, sfx: 'heavy', hitSfx: 'kick' },
+  spin: { clip: 'spinkick', at: [[0, 8], [0.24, 22], [0.32, 25], [0.5, 34], [0.7, 42]], hit: 0.23, next: 0.42, end: 0.56, range: 2.1, arc: 3.2, dmg: 11, kb: 11.5, up: 5.2, fling: true, sfx: 'heavy', hitSfx: 'kick' },
+  // the moves of the reference film; poses live in film.js
+  sweep: { film: 'sweep', hit: 0.23, next: 0.46, end: 0.6, range: 2.75, arc: 3.7, dmg: 13, kb: 2.4, up: 4.9, fling: true, trip: true, sfx: 'sweep', cry: 'kiai' },
+  lift: { film: 'lift', hit: 0.21, next: 0.44, end: 0.6, range: 2.8, arc: 1.7, dmg: 20, kb: 12.5, up: 5.6, fling: true, sfx: 'sweep', cry: 'kiaiBig', hitSfx: 'heavy' },
+  crown: { film: 'crown', hit: 0.42, next: 0.66, end: 0.84, range: 3.0, arc: 5.4, dmg: 26, kb: 8.5, up: 4.6, fling: true, turn: [0.08, 0.41], sfx: 'twirl', cry: 'kiaiBig', cryAt: 0.27, hitSfx: 'heavy', big: true },
+  pole: { film: 'pole', hit: 0.19, next: 0.44, end: 0.58, range: 2.35, arc: 1.5, dmg: 14, kb: 12.5, up: 4.8, fling: true, kick: true, sfx: 'swing', cry: 'kiai', hitSfx: 'kick' },
+  spear: { film: 'spear', hit: 0.13, next: 0.36, end: 0.5, range: 3.3, arc: 1.3, dmg: 18, kb: 8, up: 4.2, fling: true, sfx: 'swing', cry: 'kiai' },
+  backjab: { film: 'backjab', hit: 0.12, next: 0.3, end: 0.46, range: 2.6, arc: 1.5, dmg: 13, kb: 6, back: true, sfx: 'swing', cry: 'kiai' },
+  stamp: { film: 'stamp', hit: 0.14, next: 0.34, end: 0.48, range: 2.2, arc: 2.4, dmg: 16, kb: 1, sfx: 'swing', cry: 'kiai', hitSfx: 'heavy' },
+  shove: { film: 'shove', hit: 0.13, next: 0.34, end: 0.46, range: 2.1, arc: 2.2, dmg: 7, kb: 10.5, up: 3.4, fling: true, kick: true, sfx: 'cloth', cry: 'kiai', hitSfx: 'kick' },
+  butt: { film: 'butt', hit: 0.12, next: 0.4, end: 0.55, range: 3.2, arc: 1.6, dmg: 26, kb: 4, up: 4.6, fling: true, sfx: 'swing', cry: 'kiaiBig', hitSfx: 'heavy' },
+};
+const BLOWS = { swipe: [[0, 3], [0.46, 16], [0.55, 25], [0.7, 30], [0.95, 42]], hook: [[0, 2], [0.46, 13], [0.55, 19], [0.7, 24], [0.95, 33]] }; // wind-up, contact, recovery
+const pA = new Float32Array(N), travel = (name, f) => { const z = CLIP[name].z, n = z.length - 1, i = clamp(Math.floor(f), 0, n), j = Math.min(i + 1, n); return z[i] + (z[j] - z[i]) * clamp(f - i, 0, 1); };
+const KIND = {
+  walker: { hp: 34, speed: 1.75, dmg: 9 }, leaper: { hp: 24, speed: 3.1, dmg: 8 }, brute: { hp: 80, speed: 1.4, dmg: 16, scale: 1.18 }, boss: { hp: 720, speed: 2.1, dmg: 18, scale: 1.42 },
+};
+const STAGES = [
+  { title: 'The Courtyard', sub: 'The dead are over the wall', tip: 'move', waves: [[['wall', 'walker', 3]], [['wall', 'walker', 5]], [['wall', 'walker', 4], ['wall', 'leaper', 2]]] },
+  { title: 'The Gate', sub: 'Kick them into the pond', tip: 'kick', gate: true, waves: [[['gate', 'walker', 5]], [['gate', 'walker', 4], ['wall', 'leaper', 3]], [['gate', 'walker', 4], ['wall', 'walker', 3], ['gate', 'brute', 1]]] },
+  { title: 'The Great Stairs', sub: 'Climb. Let them fall.', goal: { z: -15, text: 'Climb the stairs' }, waves: [[['top', 'walker', 5], ['wall', 'leaper', 2]], [['top', 'walker', 5], ['top', 'brute', 1], ['gate', 'leaper', 3]], [['top', 'leaper', 4], ['top', 'brute', 2], ['gate', 'walker', 3]]] },
+  { title: 'The Bell', sub: 'Strike the hanging log', tip: 'log', goal: { z: -33.5, text: 'Reach the bell' }, waves: [[['rail', 'walker', 5], ['up', 'walker', 3]], [['rail', 'leaper', 4], ['up', 'walker', 4], ['up', 'brute', 1]], [['rail', 'walker', 5], ['up', 'brute', 2], ['rail', 'leaper', 3]]] },
+  { title: 'The Hollow Abbot', sub: 'Only the bell can stagger it', boss: true, waves: [[['boss', 'boss', 1]]] },
+];
+
+class Foe {
+  constructor(seed, boss) { this.rig = new Rig(boss ? 'boss' : 'dead', seed); this.p = V(); this.v = V(); this.boss = boss; this.alive = false; this.rig.root.visible = false; }
+  spawn(kind, x, y, z, yaw) {
+    const k = KIND[kind]; Object.assign(this, { kind, hp: k.hp, max: k.hp, speed: k.speed * rnd(0.88, 1.14), dmg: k.dmg, scale: k.scale || rnd(0.94, 1.04), alive: true, used: true, yaw, phase: rnd(0, 1), cool: rnd(0.4, 1.4), flash: 0, warn: 0, angle: 0, slope: 0, stunT: 0, flip: Math.random() < 0.5, prone: Math.random() < 0.4, blow: 'swipe', gate: false, gets: 1, grabCool: rnd(3, 9), orbit: rnd(-1, 1), summoned: false, bowl: false });
+    this.p.set(x, y, z); this.v.set(0, 0, 0); this.rig.root.visible = true; this.rig.root.scale.setScalar(this.scale); this.go('walk');
+  }
+  go(s, blend = 0.12) { this.state = s; this.t = 0; this.did = false; this.rig.blend(blend); }
+}
+
+export class Game {
+  constructor(scene, camera, world, fx, light, ui) {
+    Object.assign(this, { scene, camera, world, fx, light, ui }); this.rig = new Rig('monk'); scene.add(this.rig.root);
+    this.foes = []; for (let i = 0; i < 13; i++) { const f = new Foe(i); scene.add(f.rig.root); this.foes.push(f); } this.boss = new Foe(9, true); scene.add(this.boss.rig.root); this.foes.push(this.boss);
+    this.pl = { p: V(0, 0, 3), v: V(), yaw: Math.PI }; this.cam = { yaw: Math.PI, pitch: 0.2, dist: 5, pos: V(0, 2, 8), look: V(0, 1.3, 0), shake: 0, idle: 9 }; this.mode = 'title'; this.time = 0; this.slow = 0; this.stop = 0; this.reset('title');
+  }
+  reset(mode, stage = 0) {
+    this.mode = mode; this.world.reset(); for (const f of this.foes) { f.alive = f.used = false; f.rig.root.visible = false; }
+    Object.assign(this.pl, { hp: 100, chi: 0, state: mode === 'title' ? 'calm' : 'move', t: 0, combo: 0, comboT: 0, inv: 0, buffer: null, bufferT: 0, chain: 0, chainT: 0, phase: 0, air: false, spin: 0, roll: 0, mash: 0, kickCool: 0, foot: 0, speed: 0 }); this.pl.v.set(0, 0, 0);
+    this.pl.p.set(0, 0, 3); this.pl.yaw = this.cam.yaw = Math.PI; this.cam.pitch = 0.17; Object.assign(this, { score: 0, kills: 0, best: 0, ringouts: 0, time: 0, slow: 0, stop: 0, queue: [], wave: -1, stage: stage - 1, wait: 1.2, goal: null, ended: false, healed: 0 });
+    if (stage >= 3) { this.pl.p.set(0, TOP, -31.5); } else if (stage === 2) this.pl.p.set(0, 0, -7);
+    if (stage >= 2) this.world.gateTarget = 1; this.rig.set(clip('guard', 0), 1); this.cam.pos.copy(this.pl.p).add(V(0, 2, 5)); this.stageReached = stage; setIntensity(0);
+    if (mode === 'title') { this.pl.p.set(0, 0, -4); this.pl.yaw = 0.35; } this.ui.hud(this);
+  }
+  /** Sound with a place: left or right of the camera, quieter with distance. */
+  say(name, at, o = {}) { const dx = at.x - this.pl.p.x, dz = at.z - this.pl.p.z, d = Math.hypot(dx, dz), side = -(dx * Math.cos(this.cam.yaw) - dz * Math.sin(this.cam.yaw)); play(name, { ...o, pan: clamp(side / (d + 4), -0.75, 0.75), gain: (o.gain ?? 1) / (1 + Math.max(0, d - 3) * 0.09), rate: (o.rate || 1) * (at.scale > 1.1 && !at.boss ? 0.84 : 1) }); }
+  get alive() { let n = 0; for (const f of this.foes) if (f.alive) n++; return n; }
+
+  // ---------- flow ----------
+  flow(dt) {
+    if (this.mode === 'title' || this.ended) return; this.time += dt;
+    if (this.queue.length) { this.queueT -= dt; if (this.queueT <= 0 && this.alive < 10) { if (this.spawn(this.queue[0])) this.queue.shift(); this.queueT = 0.38; } return; }
+    if (this.alive > 0) return;
+    if (this.goal) { if (this.pl.p.z < this.goal.z) { this.goal = null; this.ui.goal(null); this.nextWave(); } return; }
+    this.wait -= dt; if (this.wait > 0) return; this.nextWave();
+  }
+  nextWave() {
+    this.wait = 1.1;
+    if (this.mode === 'endless') { this.wave++; const n = this.wave + 1; this.ui.banner('Wave ' + n, n === 1 ? 'Last as long as you can' : ''); if (n > 1) this.heal(12); const top = this.pl.p.y > 5, a = top ? 'rail' : 'wall', b = top ? 'up' : 'gate'; this.world.gateTarget = 1; this.load([[a, 'walker', 2 + Math.floor(n * 0.8)], [b, 'walker', Math.floor(n * 0.7)], [a, 'leaper', Math.floor(n / 2)], [b, 'brute', Math.floor(n / 3)]]); setIntensity(n > 4 ? 2 : 1); return; }
+    const S = STAGES[this.stage]; this.wave++;
+    if (!S || this.wave >= S.waves.length) {
+      if (this.stage + 1 >= STAGES.length) return this.win();
+      this.stage++; this.wave = -1; const N = STAGES[this.stage]; this.stageReached = this.stage; this.ui.stage?.(this.stage); if (this.stage > 0) { this.heal(40); play('good'); } setIntensity(0);
+      if (N.goal && this.pl.p.z > N.goal.z) { this.goal = N.goal; this.ui.goal(N.goal.text); this.ui.banner(N.title, N.sub); return; }
+      this.ui.banner(N.title, N.sub); this.wait = 1.4; if (N.tip) this.ui.tip(N.tip); return;
+    }
+    if (this.wave === 0) { if (S.gate) { this.world.gateTarget = 1; play('gate'); this.shake(0.5); this.fx.dust(0, 0, 15, 26, 1.8); } if (S.goal && S.tip) this.ui.tip(S.tip); }
+    this.load(S.waves[this.wave]); setIntensity(S.boss ? 2 : 1); play('groan'); play('groan', { delay: 0.45, pan: 0.5 });
+  }
+  load(w) { this.queue = w.flatMap(([where, kind, n]) => Array.from({ length: n }, () => ({ where, kind }))); this.queue.sort(() => Math.random() - 0.5); this.queueT = 0.1; }
+  spawn({ where, kind }) {
+    const f = kind === 'boss' ? this.boss : this.foes.find(e => !e.used && !e.boss) || this.foes.find(e => !e.alive && !e.boss && e.state === 'dead' && e.t > 1.5); if (!f) return false;
+    const s = Math.random() < 0.5 ? -1 : 1, P = this.pl.p; let from, to = null;
+    if (where === 'wall') { const z = clamp(P.z + rnd(-7, 7), -9, 13); from = [s * 16, 3.75, z]; to = [s * rnd(10.5, 12.5), z + rnd(-1, 1)]; if (inPond(to[0], to[1], 1.6)) to = [5.2, z]; }
+    else if (where === 'gate') from = [rnd(-1.7, 1.7), 0, rnd(19, 23)]; else if (where === 'top') from = [rnd(-3.4, 3.4), TOP, rnd(-34, -32)]; else if (where === 'up') from = [rnd(-3, 3), ground(0, -17).y, -17 + rnd(-2, 2)];
+    else if (where === 'rail') { const z = rnd(-48, -33); from = [s * 14.9, TOP + 1, z]; to = [s * rnd(9, 11), z]; } else { from = [0, TOP + 7.4, -33]; to = [0, -34.5]; }
+    if (where === 'top' && P.z < -29) from = [rnd(-3, 3), 0, -9];
+    f.spawn(kind, ...from, Math.atan2(P.x - from[0], P.z - from[2])); f.gate = where === 'gate';
+    if (this.mode === 'endless') f.dmg *= 1 + this.wave * 0.07;
+    if (to) { f.to = to; f.go('perch', 0.01); f.yaw = Math.atan2(to[0] - from[0], to[1] - from[2]); }
+    if (kind === 'boss') { play('roar'); this.ui.boss(f); this.cam.focus = 1.8; } return true;
+  }
+  heal(n) { this.pl.hp = Math.min(100, this.pl.hp + n); this.ui.hud(this); }
+  win() { this.ended = true; setIntensity(0); this.pl.state = 'calm'; this.rig.blend(0.5); play('gong'); this.ui.boss(null); setTimeout(() => this.ui.end(this, true), 2600); }
+  lose() { this.ended = true; const P = this.pl; P.state = 'dead'; P.t = 0; P.drop = this.rig.p.slice(47, 53); this.rig.blend(0.16); setIntensity(0); this.slow = 1; play('kick'); play('fallen', { duck: 0.7 }); setTimeout(() => this.ui.end(this, false), 1900); }
+
+  // ---------- hits ----------
+  shake(a) { this.cam.shake = Math.max(this.cam.shake, a); }
+  strike(f, dmg, dx, dz, kb, o = {}) {
+    if (!f.alive || f.state === 'perch') return false; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; const P = this.pl, down = f.state === 'down' || f.state === 'rise';
+    if (f.boss) dmg *= f.stunT > 0 ? 2 : 0.55; else if (down) dmg *= 1.6; f.hp -= dmg; f.flash = 1; f.warn = 0;
+    this.fx.hit(f.p.x - dx * 0.25, f.p.y + (down ? 0.35 : 1.2 * f.scale), f.p.z - dz * 0.25, o.fling ? 1.6 : 1); if (o.sfx !== null) this.say(o.sfx || 'hit', f.p); if (f.boss) { if (Math.random() < 0.3) this.say('snarl', f.p, { delay: 0.06 }); } else if (f.hp > 0 && Math.random() < 0.6) this.say('gasp', { ...f.p, scale: f.scale }, { delay: 0.05 });
+    P.combo++; P.comboT = 2.6; this.best = Math.max(this.best, P.combo); if (!o.noChi) P.chi = Math.min(100, P.chi + 4); this.score += 10 + P.combo;
+    if (f.hp <= 0) { this.kill(f, dx, dz, Math.max(kb, 4.6), o); return true; }
+    if (f.boss) { if (f.stunT <= 0 && f.state === 'walk') f.v.set(dx * 1.5, 0, dz * 1.5); return true; }
+    if (P.state === 'held' && P.by === f) this.free(false);
+    const heavy = f.kind === 'brute' && !o.big;
+    if (o.fling && !heavy) { this.launch(f, dx * kb, o.up || 4, dz * kb, !o.trip); if (o.trip) f.trip = 1; } else if (f.state === 'fly') { f.v.x += dx * 2; f.v.z += dz * 2; f.v.y = Math.max(f.v.y, 2.5); }
+    else if (down) f.t = Math.min(f.t, 0.5); else { f.v.set(dx * kb * (heavy ? 0.5 : 1), 0, dz * kb * (heavy ? 0.5 : 1)); f.yaw = Math.atan2(-dx, -dz); f.side = o.side || 0; f.go('hurt', 0.09); }
+    return true;
+  }
+  launch(f, vx, vy, vz, bowl) { f.v.set(vx, vy, vz); f.yaw = Math.atan2(-vx, -vz); f.bowl = bowl; f.spinV = rnd(-1, 1) * 0.7; f.p.y += 0.05; f.air = clamp(vy / 9.5, 0.34, 1.1); f.roll = 0; f.trip = 0; f.flip = Math.random() < 0.5; f.prone = Math.random() < 0.4; f.go('fly', 0.12); }
+  kill(f, dx, dz, kb, o = {}) {
+    if (!f.alive) return; f.alive = false; f.hp = 0; if (!f.boss && Math.random() < 0.8) this.say('die', { ...f.p, scale: f.scale }, { delay: 0.04 }); this.kills++; const P = this.pl; this.score += Math.round(100 * (1 + P.combo * 0.05)); P.chi = Math.min(100, P.chi + 7); if (P.by === f) this.free(false);
+    if (o.gone) { f.rig.root.visible = false; f.used = false; f.state = 'gone'; this.ringouts++; this.score += 150; } else { this.launch(f, dx * kb, o.up || 2.9, dz * kb, !o.trip); if (o.trip) f.trip = 1; this.stop = Math.max(this.stop, 0.06); }
+    if (f.boss) { this.launch(f, dx * 7.5, 7.4, dz * 7.5, false); this.slow = 2.2; this.shake(0.8); play('roar'); for (const e of this.foes) if (e.alive) { const a = Math.atan2(e.p.x - f.p.x, e.p.z - f.p.z); this.kill(e, Math.sin(a), Math.cos(a), 5); } this.queue = []; }
+    else if (!this.queue.length && this.alive === 0) this.slow = 0.75; this.ui.hud(this);
+  }
+  hurt(dmg, from, o = {}) {
+    const P = this.pl; if (P.inv > 0 || this.ended || P.state === 'chi') { if (P.state === 'dodge' && !P.perfect && P.t < 0.32) { P.perfect = true; this.slow = 0.45; P.chi = Math.min(100, P.chi + 12); this.ui.pop('Perfect dodge'); } return false; }
+    P.hp -= dmg; P.inv = 0.75; P.combo = 0; this.ui.hit(); this.shake(0.35); this.stop = 0.05; play('hurt'); if (P.by) this.free(false);
+    const a = Math.atan2(P.p.x - from.x, P.p.z - from.z), k = o.kb || 4; P.v.x = Math.sin(a) * k; P.v.z = Math.cos(a) * k; P.yaw = turn(P.yaw, a + Math.PI, P.hp <= 0 ? 1 : 0.5); P.flip = Math.random() < 0.5; if (P.hp <= 0) { P.hp = 0; this.lose(); } else this.act('hurt', 0.09); this.ui.hud(this); return true;
+  }
+  free(burst) { const P = this.pl, f = P.by; P.by = null; this.ui.mash(false); if (P.state === 'held') this.act('move'); if (f?.alive && f.state === 'hold') { f.go('walk'); f.cool = 2; f.grabCool = 11; } if (burst) { P.inv = 0.95; P.yaw0_ = P.yaw; P.prey = f; this.act('twist', 0.06); play('kiai'); play('cloth'); if (f?.alive) { f.v.set(0, 0, 0); f.go('hurt', 0.08); f.t = -0.42; this.say('gasp', f.p, { delay: 0.1 }); } } }
+  blast(p, R, dmg, kb, o = {}) { this.fx.ring(p.x, p.y, p.z, R * 1.15); this.fx.dust(p.x, p.y, p.z, 10, 1.1); for (const f of this.foes) { if (!f.alive || Math.abs(f.p.y - p.y) > 2) continue; const dx = f.p.x - p.x, dz = f.p.z - p.z; if (Math.hypot(dx, dz) < R + 0.3) this.strike(f, dmg, dx, dz, kb, { fling: true, up: 4.5, ...o }); } }
+  breakDummy(d) { d.mesh.visible = false; d.solid.off = true; this.fx.wood(d.solid.x, 0.2, d.solid.z); play('wood'); this.shake(0.25); }
+
+  // ---------- player ----------
+  act(s, blend = 0.09) { this.pl.state = s; this.pl.t = 0; this.pl.did = false; this.rig.blend(blend); }
+  target(range, ax, az) { let best = null, bs = 1e9; const P = this.pl; for (const f of this.foes) { if (!f.alive || f.state === 'perch') continue; const dx = f.p.x - P.p.x, dz = f.p.z - P.p.z, d = Math.hypot(dx, dz); if (d > range || Math.abs(f.p.y - P.p.y) > 2.4) continue; const s = d - (d > 0.01 ? (dx * ax + dz * az) / d : 0) * 2.2 + (f.state === 'down' ? 1.6 : 0); if (s < bs) { bs = s; best = f; } } return best; }
+  attack(name, mx, mz) {
+    const P = this.pl, m = MOVES[name], dirIn = Math.hypot(mx, mz) > 0.3, ax = dirIn ? mx : Math.sin(P.yaw), az = dirIn ? mz : Math.cos(P.yaw), kick = m.up === 5.2 || m.kick, f = m.back ? null : this.target(kick ? 3.4 : 4.4, ax, az); let sp = dirIn ? 2.5 : 1.2;
+    if (f) { const dx = f.p.x - P.p.x, dz = f.p.z - P.p.z, d = Math.hypot(dx, dz); P.yaw = Math.atan2(dx, dz); sp = clamp((d - (kick ? 1.15 : m.film === 'stamp' ? 0.75 : 1.5) * (f.boss ? 1.25 : 1)) / m.hit, -2, 15); }
+    else if (m.back) sp = -1.5;
+    else if (dirIn) P.yaw = Math.atan2(mx, mz); else { const l = this.logGap(); if (l) P.yaw = Math.atan2(l.x - P.p.x, l.z - P.p.z); }
+    P.move = m; P.v.x = Math.sin(P.yaw) * sp; P.v.z = Math.cos(P.yaw) * sp; this.act(kick ? 'kick' : 'attack', m.film ? 0.085 : 0.15); play(m.sfx); P.spin = 0; P.cried = false; P.rolled = 0; if (kick) P.lastKick = 0.9; P.cry = m.cry || (name === 's3' || name === 's4' || name === 'kick' || name === 'spin' ? 'kiai' : Math.random() < 0.45 ? 'kiai' : null);
+  }
+  /** Which move fits what is in front of him, as he chooses in the film. */
+  choose(want, mx, mz) {
+    const P = this.pl, dirIn = Math.hypot(mx, mz) > 0.3, ax = dirIn ? mx : Math.sin(P.yaw), az = dirIn ? mz : Math.cos(P.yaw), f = this.target(4.2, ax, az), d = f ? Math.hypot(f.p.x - P.p.x, f.p.z - P.p.z) : 9, n = this.crowd(2.7);
+    if (want === 'kick') { if (P.lastKick > 0 && d < 2) return 'shove'; if (n > 1) return Math.random() < 0.6 ? 'sweep' : 'spin'; return Math.random() < 0.65 ? 'pole' : 'kick'; }
+    if (f && (f.state === 'pounce' || (f.state === 'perch' && f.did)) && d < 3.6) return 'spear';
+    if (P.rolled > 0) { P.chain = 2; return 'sweep'; }
+    if (f && f.state === 'down' && d < 2 && n < 2) return 'stamp';
+    if (!dirIn && (!f || ((f.p.x - P.p.x) * ax + (f.p.z - P.p.z) * az) / d < -0.55) && this.behind(2.2)) return 'backjab';
+    if (P.chain === 4) return n >= 3 ? 'crown' : this.logGap() ? 's4' : Math.random() < 0.6 ? 'lift' : 's4';
+    if (P.chain === 3 && n >= 3) return 'sweep'; return P.chain === 2 && Math.random() < 0.5 ? 's2b' : 's' + P.chain;
+  }
+  behind(R) { const P = this.pl; return this.foes.some(f => f.alive && f.state !== 'perch' && f.state !== 'down' && f.state !== 'fly' && Math.hypot(f.p.x - P.p.x, f.p.z - P.p.z) < R && (f.p.x - P.p.x) * Math.sin(P.yaw) + (f.p.z - P.p.z) * Math.cos(P.yaw) < -0.4 && Math.abs(f.p.y - P.p.y) < 1.5); }
+  crowd(R) { let n = 0; for (const f of this.foes) if (f.alive && Math.hypot(f.p.x - this.pl.p.x, f.p.z - this.pl.p.z) < R) n++; return n; }
+  logGap() { const P = this.pl.p; if (P.y < 5) return null; const z = clamp(P.z, LOG.z - 1.3, LOG.z + 1.3); return Math.hypot(P.x, P.z - z) < 2.4 ? { x: 0, z } : null; }
+  contact(m) {
+    const P = this.pl, b = m.back ? -1 : 1, fx = Math.sin(P.yaw) * b, fz = Math.cos(P.yaw) * b; let n = 0;
+    for (const f of this.foes) { if (!f.alive || Math.abs(f.p.y - P.p.y) > 1.9) continue; const dx = f.p.x - P.p.x, dz = f.p.z - P.p.z, d = Math.hypot(dx, dz); if (d > m.range + (f.boss ? 0.5 : 0)) continue; if (d > 0.5 && Math.acos(clamp((dx * fx + dz * fz) / d, -1, 1)) > m.arc / 2) continue; const k = m.up === 5.2 || m.kick || m.film === 'lift' ? 0.85 : 0.5; if (m.film === 'stamp' && f.state !== 'down' && n) continue; if (this.strike(f, m.dmg, dx / (d || 1) * (1 - k) + fx * k, dz / (d || 1) * (1 - k) + fz * k, m.kb, { fling: m.fling, up: m.up, side: m.side, sfx: m.hitSfx, trip: m.trip, big: m.big })) n++; }
+    for (const d of this.world.dummies) { if (d.solid.off || P.p.y > 2) continue; const dx = d.solid.x - P.p.x, dz = d.solid.z - P.p.z, q = Math.hypot(dx, dz); if (q < m.range - 0.4 && (dx * fx + dz * fz) / q > 0.4) { d.wob = 1; play('hit'); this.fx.hit(d.solid.x - dx / q * 0.3, 1.3, d.solid.z - dz / q * 0.3); if ((d.hp -= m.dmg / 24) <= 0) this.breakDummy(d); } }
+    const l = this.logGap(); if (l && ((l.x - P.p.x) * fx + (l.z - P.p.z) * fz > 0.2 || Math.hypot(P.p.x, l.z - P.p.z) < 1)) { const s = P.p.z < LOG.z ? -1 : 1; this.world.swingV = s * (s < 0 ? 2.15 : 2.35); play('wood'); play('slam'); this.shake(0.3); this.fx.hit(l.x, TOP + 1.3, l.z, 1.4); n++; }
+    if (m.slam) { const x = P.p.x + fx * 1.7, z = P.p.z + fz * 1.7; this.fx.ring(x, ground(x, z, G).y, z, 2.3, 0.4); this.fx.dust(x, G.y, z, 9); play('slam'); this.shake(0.28); }
+    if (n) { this.stop = Math.max(this.stop, m.fling ? 0.055 : 0.03); this.shake(m.fling ? 0.24 : 0.1); if (n >= 3) this.ui.pop(n + ' at once'); this.ui.hud(this); }
+  }
+  player(dt) {
+    const P = this.pl, c = this.cam, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), play_ = this.mode !== 'title' && !this.ended; let mx = 0, mz = 0; P.t += dt; P.inv -= dt; P.kickCool -= dt; P.chainT -= dt; P.bufferT -= dt; P.lastKick -= dt; P.rolled -= dt;
+    if (P.comboT > 0 && (P.comboT -= dt) <= 0) { P.combo = 0; this.ui.hud(this); }
+    if (play_) { mx = sy * input.y - cy * input.x; mz = cy * input.y + sy * input.x; for (const k of ['attack', 'kick', 'jump', 'dodge', 'chi']) if (input.take(k)) { P.buffer = k; P.bufferT = 0.3; if (P.state === 'held' || P.state === 'lock') P.mash++; } }
+    const mag = Math.min(1, Math.hypot(mx, mz)), want = P.bufferT > 0 ? P.buffer : null, used = () => { P.buffer = null; P.bufferT = 0; }, g = ground(P.p.x, P.p.z, G).y, m = P.move;
+    const free = P.state === 'move' || (P.state === 'attack' && P.t > m.next) || (P.state === 'kick' && P.t > m.next) || (P.state === 'burst' && P.t > 0.3) || (P.state === 'slam' && P.t > 0.35);
+    if (want && play_) {
+      if (want === 'dodge' && !P.air && (free || (P.state === 'attack' && P.t < 0.08) || (P.state === 'attack' && P.did))) { used(); if (mag > 0.2) P.yaw = Math.atan2(mx, mz); P.v.x = Math.sin(P.yaw) * 9.5; P.v.z = Math.cos(P.yaw) * 9.5; P.inv = 0.42; P.perfect = false; this.act('dodge', 0.12); play('dodge'); P.rolled = 0.72; P.spin = 0; this.fx.dust(P.p.x, P.p.y, P.p.z, 5, 0.7); }
+      else if (P.air && P.state === 'air' && want === 'attack') { used(); P.v.y = -15; const f = this.target(4, Math.sin(P.yaw), Math.cos(P.yaw)); if (f) { P.v.x = (f.p.x - P.p.x) * 3; P.v.z = (f.p.z - P.p.z) * 3; P.yaw = Math.atan2(P.v.x, P.v.z); } this.act('dive', 0.12); play('sweep'); play('kiaiBig'); }
+      else if (free && !P.air) {
+        if (want === 'attack') { used(); P.chain = P.chainT > 0 ? P.chain % 4 + 1 : 1; this.attack(this.choose('attack', mx, mz), mx, mz); P.chainT = 0.95; }
+        else if (want === 'kick' && P.kickCool <= 0) { used(); this.attack(this.choose('kick', mx, mz), mx, mz); P.kickCool = 0.5; }
+        else if (want === 'jump') { used(); P.air = true; P.v.y = 7.6; this.act('air', 0.1); play('jump'); }
+        else if (want === 'chi') { used(); if (P.chi >= 100) { P.chi = 0; P.pulse = 0; this.act('chi', 0.1); play('chi'); this.slow = 0.25; this.ui.hud(this); } else this.ui.pop('Chi not ready'); }
+      }
+    }
+    let pose = null, trail = false; const guard = () => ready(this.clock); const fr = k => { const e = Math.exp(-k * dt); P.v.x *= e; P.v.z *= e; };
+    { let near = 99; for (const f of this.foes) if (f.alive) near = Math.min(near, f.p.distanceTo(P.p)); const ready = near < (P.ready ? 10 : 8.5); if (ready !== P.ready) { P.ready = ready; if (P.speed < 0.35) this.rig.blend(0.42); } }
+    if (P.state === 'move') {
+      // with nobody near he sets off walking and works up to a run
+      P.go = mag > 0.05 ? (P.go || 0) + dt : Math.max(0, (P.go || 0) - dt * 4); if (P.go > 2) P.go = 2; const u = P.ready ? 1 : clamp((P.go - 0.45) / 0.75, 0, 1), sp = Math.min(5.4 * mag, lerp(2, 5.4, u * u * (3 - 2 * u))), k = Math.min(1, dt * (P.ready ? 11 : 7)); P.v.x = lerp(P.v.x, mag > 0.05 ? mx / mag * sp : 0, k); P.v.z = lerp(P.v.z, mag > 0.05 ? mz / mag * sp : 0, k); P.speed = Math.hypot(P.v.x, P.v.z); if (mag > 0.1) P.yaw = turn(P.yaw, Math.atan2(mx, mz), dt * 10);
+      const run = P.speed > 0.35; if (run !== P.run) { P.run = run; if (run) P.phase = 0.9; this.rig.blend(run ? 0.26 : 0.34); } if (P.landT > 0) P.landT -= dt;
+      if (run) { const w = clamp((P.speed - 2.3) / 1.7, 0, 1), o = P.phase; P.phase += P.speed / stepLength('walk', 'run', w) * dt; pose = gait('walk', 'run', w, P.phase); if (w > 0.6 && Math.floor(o * 2) !== Math.floor(P.phase * 2) && Math.random() < 0.5) this.fx.dust(P.p.x, P.p.y - 0.05, P.p.z, 1, 0.45);
+        const tr = clamp(wrap(P.yaw - (P.yaw0 ?? P.yaw)) / Math.max(dt, 0.004) * 0.035 * w, -0.24, 0.24); P.lean = lerp(P.lean || 0, tr, Math.min(1, dt * 9)); nudge(pose, 'ch', 0, P.lean * 0.4, -P.lean); nudge(pose, 'hr', 0, 0, -P.lean * 0.7); nudge(pose, 'hd', 0, P.lean * 1.2, 0); }
+      else { const n = this.target(7, Math.sin(P.yaw), Math.cos(P.yaw)); if (n) P.yaw = turn(P.yaw, Math.atan2(n.p.x - P.p.x, n.p.z - P.p.z), dt * 6); if (!P.ready) { pose = pA; pose.set(M.calm); const b = Math.sin(this.clock * 1.5); nudge(pose, 'ch', b * 0.012, 0, 0); pose[1] += b * 0.003; nudge(pose, 'hd', -b * 0.008, Math.sin(this.clock * 0.37) * 0.12, 0); } if (P.landT > 0) pose = clip('air', 34 - P.landT * 40); }
+    } else if (P.state === 'attack' || P.state === 'kick') {
+      const m = P.move, f = m.film ? 0 : track(m.at, P.t); pose = m.film ? film(m.film, P.t) : clip(m.clip, f); trail = !m.kick && m.up !== 5.2 && P.t > m.hit - (m.turn ? 0.3 : 0.1) && P.t < m.hit + 0.1; if (m.turn) { const k = clamp((P.t - m.turn[0]) / (m.turn[1] - m.turn[0]), 0, 1); P.spin = k >= 1 ? 0 : Math.PI * 2 * k * k * (3 - 2 * k); }
+      if (P.cry && !P.cried && P.t >= (m.cryAt ?? Math.max(0, m.hit - 0.12))) { P.cried = true; play(P.cry); }
+      if (P.t >= m.hit) { const go = m.film ? 0 : clamp((travel(m.clip, f) - travel(m.clip, track(m.at, P.t - dt))) / Math.max(dt, 1e-4), -1.5, 2.2), k = Math.min(1, dt * 22); P.v.x = lerp(P.v.x, Math.sin(P.yaw) * go, k); P.v.z = lerp(P.v.z, Math.cos(P.yaw) * go, k); if (!P.did) { P.did = true; this.contact(m); } } // the body's own drive carries the step
+      if (P.t > m.end) this.act('move', 0.32);
+    }
+    else if (P.state === 'twist') { // 7.2-8.2 s of the film
+      const k = clamp(P.t / 0.27, 0, 1); pose = film('twist', P.t); P.yaw = P.yaw0_ + Math.PI * k * k * (3 - 2 * k); fr(16); const f = P.prey; if (f?.alive && f.state === 'hurt') f.yaw = Math.atan2(P.p.x - f.p.x, P.p.z - f.p.z); if (P.t > 0.3) { P.chain = 3; P.chainT = 0.9; this.attack('spear', 0, 0); } }
+    else if (P.state === 'lock') this.locked(dt), pose = P.state === 'lock' ? film('lock', 0) : film('butt', 0);
+    else if (P.state === 'dodge') { pose = M.tuck; P.roll = Math.min(1, P.t / 0.42) * Math.PI * 2; if (P.t > 0.3) fr(9); if (P.t > 0.44) { P.roll = 0; this.act('move', 0.1); } }
+    else if (P.state === 'air') { pose = clip('air', 12.5 - P.v.y); P.v.x = lerp(P.v.x, mx * 5, dt * 3); P.v.z = lerp(P.v.z, mz * 5, dt * 3); if (mag > 0.1) P.yaw = turn(P.yaw, Math.atan2(mx, mz), dt * 7); }
+    else if (P.state === 'dive') { pose = P.p.y - g > 0.9 ? M.s4a : M.s4b; trail = true; }
+    else if (P.state === 'slam') { pose = M.s4b; fr(18); if (P.t > 0.42) this.act('move', 0.16); }
+    else if (P.state === 'burst') { pose = M.burst; fr(12); if (P.t > 0.4) this.act('move', 0.15); }
+    else if (P.state === 'chi') { P.v.x = mx * 3.6; P.v.z = mz * 3.6; if (P.t < 0.3) pose = M.burst; else { pose = wheel((P.t - 0.3) * 21, pA); trail = true; P.spin += dt * 9.7; if ((P.pulse -= dt) <= 0) { P.pulse = 0.22; play('twirl'); if (Math.random() < 0.5) play('kiai'); let n = 0; for (const f of this.foes) { if (!f.alive || Math.abs(f.p.y - P.p.y) > 2.2) continue; const dx = f.p.x - P.p.x, dz = f.p.z - P.p.z; if (Math.hypot(dx, dz) < 3.5) { this.strike(f, 14, dx, dz, 7, { fling: true, up: 5, noChi: true, big: true }); n++; } } if (n) { this.stop = 0.04; this.shake(0.25); } this.fx.ring(P.p.x, P.p.y + 0.8, P.p.z, 3.3, 0.35, '#ffcf6a'); } } if (P.t > 1.6) { P.spin = 0; P.inv = 0.4; this.act('move', 0.2); } }
+    else if (P.state === 'hurt') { pose = clip('flinch', track([[0, 5], [0.13, 14], [0.42, 28]], P.t)); fr(7); if (P.t > 0.36) this.act('move', 0.22); }
+    else if (P.state === 'held') { play('strain'); pose = M.held; fr(20); this.rig.shiver = 0.05; P.hp -= dt * 7; this.ui.hud(this); if (P.mash >= 5) this.free(true); else if (P.hp <= 0) { P.hp = 0; this.free(false); this.lose(); } }
+    else if (P.state === 'calm') { pose = M.calm; fr(9); } else if (P.state === 'dead') { // knees go, then the back; the staff leaves the hands and clatters down
+      const at = [[0, 6], [0.75, 28], [1.05, 36]], f = track(at, P.t), go = (travel('fall', f) - travel('fall', track(at, P.t - dt))) / Math.max(dt, 1e-4); pose = clip('fall', f, P.flip); P.v.x = Math.sin(P.yaw) * go; P.v.z = Math.cos(P.yaw) * go;
+      const k = clamp(P.t / 0.6, 0, 1), e = k * k, end = [0.75, 0.035, 0.5, 0.45, 0, 0.9]; for (let i = 0; i < 6; i++) pose[47 + i] = lerp(P.drop[i], end[i], i === 1 ? e : k); pose[48] += Math.abs(Math.sin(clamp((P.t - 0.6) * 9, 0, Math.PI))) * 0.06; pose[50] ||= 0.01;
+    }
+    if (P.state !== 'held' && P.state !== 'lock') this.rig.shiver = 0;
+    P.yaw0 = P.yaw; pose ||= guard(); const pz = P.p.z; P.p.x += P.v.x * dt; P.p.z += P.v.z * dt; confine(P.p, pz, 0.4); if (P.p.y > 5 && !P.air && Math.abs(this.world.swing) < 0.12 && Math.abs(P.p.x) < 0.8 && Math.abs(P.p.z - LOG.z) < 1.7) { if (Math.abs(pz - LOG.z) >= 1.65) P.p.z = LOG.z + Math.sign(pz - LOG.z) * 1.7; else P.p.x = (P.p.x < 0 ? -1 : 1) * 0.8; } const y = ground(P.p.x, P.p.z, G).y;
+    for (const f of this.foes) if (f.alive && f.state !== 'fly' && f.state !== 'down' && f.state !== 'perch' && f !== P.by && P.state !== 'dodge') { const dx = P.p.x - f.p.x, dz = P.p.z - f.p.z, d = Math.hypot(dx, dz), R = 0.75 * (f.boss ? 1.4 : 1); if (d < R && d > 0.01 && Math.abs(P.p.y - f.p.y) < 1.4) { P.p.x += dx / d * (R - d) * 0.5; P.p.z += dz / d * (R - d) * 0.5; } }
+    if (P.air) { P.v.y -= 21 * dt; P.p.y += P.v.y * dt; if (P.p.y <= y && P.v.y < 0) { P.p.y = y; P.air = false; P.v.y = 0; if (P.state === 'dive') { this.act('slam', 0.04); this.blast(P.p, 3, 20, 7); play('slam'); this.shake(0.45); this.stop = 0.06; } else { P.landT = 0.34; this.act('move', 0.1); this.fx.dust(P.p.x, y, P.p.z, 4, 0.6); play('thud'); } } }
+    else P.p.y = lerp(P.p.y, y, Math.min(1, dt * 18));
+    const R = this.rig, lie = P.state === 'dead' ? clamp(P.t - 0.3, 0, 0.6) / 0.6 : 0; R.root.position.copy(P.p); R.turn.rotation.y = P.yaw + P.spin; R.tilt.rotation.x = lie * (G.kind === 'stairs' ? SLOPE : 0);
+    R.tumble(P.state === 'dodge' ? P.roll : 0, 0.52); const cs = Math.cos(P.yaw), sn = Math.sin(P.yaw); R.cloth(P.v.x * cs - P.v.z * sn, P.v.x * sn + P.v.z * cs, dt); R.set(pose, dt);
+    R.root.updateMatrixWorld(true); this.tip ||= V(); this.mid ||= V(); R.staff.localToWorld(this.tip.set(0, 0, 1.03)); R.staff.localToWorld(this.mid.set(0, 0, 0.1)); this.fx.uT.value.set(P.state === 'chi' ? '#ffc14d' : '#fff3d8'); this.fx.staff(trail, this.mid, this.tip, dt);
+  }
+
+  // 23.2-24.9 s: the abbot drives him back against the bell, staff between them
+  lock(f) { const P = this.pl; P.by = f; P.mash = 0; P.combo = 0; P.v.set(0, 0, 0); P.yaw = Math.atan2(f.p.x - P.p.x, f.p.z - P.p.z); this.act('lock', 0.08); f.go('press', 0.12); f.warn = 0; this.ui.mash(true); play('heavy'); play('roar', { duck: 0.5 }); this.shake(0.5); this.stop = 0.07; }
+  locked(dt) {
+    const P = this.pl, f = P.by; this.rig.shiver = 0.03; if (!f?.alive || f.state !== 'press') { P.by = null; this.ui.mash(false); this.act('move', 0.2); return; }
+    const push = clamp(1.6 - P.mash * 0.28, -0.2, 1.6), s = Math.sin(P.yaw), c = Math.cos(P.yaw); P.v.x = -s * push; P.v.z = -c * push; f.p.x = P.p.x + s * 1.02; f.p.z = P.p.z + c * 1.02; f.yaw = P.yaw + Math.PI; if (Math.random() < dt * 1.6) this.say('snarl', f.p); if (P.t > 0.35) play('strain'); this.shake(0.12);
+    if (P.mash >= 7) { P.by = null; this.ui.mash(false); f.go('stun', 0.1); f.stunT = 2.6; f.chin = 0.55; P.inv = 0.8; P.chain = 2; P.chainT = 1.2; this.attack('butt', 0, 0); this.ui.pop('Staff under the jaw'); }
+    else if (P.t > 2.8) { P.by = null; this.ui.mash(false); f.cool = 1.2; f.go('walk', 0.2); P.inv = 0; P.state = 'move'; this.hurt(16, f.p, { kb: 9 }); play('heavy'); }
+  }
+
+  // ---------- the dead ----------
+  way(f) { const P = this.pl.p, zone = z => z > STAIR.z0 ? 0 : z > STAIR.z1 ? 1 : 2, a = zone(f.p.z), b = zone(P.z); if (a === 0 && b > 0 && f.p.z > -11) return [clamp(f.p.x, -2.5, 2.5), -11.4]; if (a === 2 && b < 2 && f.p.z < -30.9) return [clamp(f.p.x, -2.5, 2.5), -30.4]; if (f.gate && f.p.z > 14) return [clamp(f.p.x, -1.6, 1.6), 12]; return [P.x, P.z]; }
+  /** Bend a walking direction around pillars, lions and the pond. */
+  around(f, ax, az) {
+    const go = (x, z, r, open) => { const dx = x - f.p.x, dz = z - f.p.z, d = Math.hypot(dx, dz); if (d > r + 0.9 || dx * ax + dz * az < 0.1 * d) return; let tx = -dz / d, tz = dx / d; if (open ? tz < 0 : tx * ax + tz * az < 0) { tx = -tx; tz = -tz; } ax = tx - dx / d * 0.15; az = tz - dz / d * 0.15; const l = Math.hypot(ax, az); ax /= l; az /= l; };
+    for (const s of solids) if (!s.off && (s.y > 1) === (f.p.y > 5)) go(s.x, s.z, s.r + 0.38, s.z === -10);
+    if (f.p.y < 1 && f.p.z > -12 && inPond(f.p.x, f.p.z, 1.7)) go(POND.x, POND.z, 9, true); return [ax, az];
+  }
+  foe(f, dt) {
+    const P = this.pl, R = f.rig; f.t += dt; f.cool -= dt; f.grabCool -= dt; f.flash = Math.max(0, f.flash - dt * 7); f.warn = Math.max(0, f.warn - dt); let pose = null, solid = true;
+    const dx = P.p.x - f.p.x, dz = P.p.z - f.p.z, d = Math.hypot(dx, dz), face = Math.atan2(dx, dz), near = Math.abs(P.p.y - f.p.y) < 1.7, fr = k => { const e = Math.exp(-k * dt); f.v.x *= e; f.v.z *= e; }, reach = f.boss ? 2.6 : 1.65;
+    if (f.gate && f.p.z < 14) f.gate = false; f.p.gate = f.gate;
+    if (f.stunT > 0 && f.boss) { f.stunT -= dt; if (f.state !== 'stun' && f.alive) f.go('stun', 0.2); }
+    switch (f.state) {
+      case 'perch': { solid = false; pose = clip('squat', f.t * 30); const wait = f.boss ? 0.7 : 0.45; if (f.t > wait) { if (!f.did) { f.did = true; const T = f.boss ? 0.85 : 0.72, y = ground(f.to[0], f.to[1], G).y; f.v.set((f.to[0] - f.p.x) / T, (y - f.p.y + 9 * T * T) / T, (f.to[1] - f.p.z) / T); f.vy0 = Math.max(1, f.v.y); f.rig.blend(0.1); if (f.boss) this.say('roar', f.p); else if (Math.random() < 0.65) this.say('shriek', f.p); } pose = clip('leap', clamp(16 - f.v.y / f.vy0 * 9, 6, 24), f.flip); f.v.y -= 18 * dt; f.p.addScaledVector(f.v, dt); const y = ground(f.p.x, f.p.z, G).y; if (f.p.y <= y && f.v.y < 0) { f.p.y = y; f.v.set(0, 0, 0); f.go('land', 0.06); this.fx.dust(f.p.x, y, f.p.z, f.boss ? 22 : 6, f.boss ? 1.8 : 0.9); play(f.boss ? 'slam' : 'thud'); if (f.boss) { this.shake(0.7); this.fx.ring(f.p.x, y, f.p.z, 5, 0.6); } } } break; }
+      case 'land': if (this.clock - (f.cried || 0) > 6 && !f.boss) f.cried = this.clock; pose = clip('leap', 24 + Math.max(0, f.t) * (f.boss ? 17 : 26), f.flip); if (f.t > (f.boss ? 0.6 : 0.36)) f.go('walk', 0.3); break;
+      case 'walk': {
+        if (Math.random() < dt * 0.16 && d < 14) this.say(f.boss ? 'snarl' : 'groan', { ...f.p, scale: f.scale }, { gain: 0.7 });
+        const [tx, tz] = this.way(f), direct = tx === P.p.x && tz === P.p.z; let ax = tx - f.p.x, az = tz - f.p.z; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l; let sp = f.speed * (f.boss && f.hp < f.max / 2 ? 1.35 : 1); if (!direct) sp *= 1.3; if (d > 5) sp *= 1.5; const token = this.busy < (this.mode === 'endless' ? 2 + Math.min(2, Math.floor(this.wave / 3)) : this.stage < 1 ? 2 : 3);
+        if (direct && near && d < 3.1 && !token && !f.boss) { const s = Math.sign(f.orbit) || 1, k = d < 2.3 ? -0.8 : d > 2.8 ? 0.4 : 0; const bx = ax * k - az * s * 0.6, bz = az * k + ax * s * 0.6; ax = bx; az = bz; sp *= 0.6; } else if (d < reach * 0.72 && near) sp = 0;
+        if (d > 1.6) [ax, az] = this.around(f, ax, az); const k = Math.min(1, dt * 7); f.v.x = lerp(f.v.x, ax * sp, k); f.v.z = lerp(f.v.z, az * sp, k); f.yaw = turn(f.yaw, near && d < 4 ? face : Math.atan2(ax, az), dt * 5); const s = Math.hypot(f.v.x, f.v.z) / f.scale, w = clamp((s - 2.1) / 1.2, 0, 1), back = Math.sin(f.yaw) * f.v.x + Math.cos(f.yaw) * f.v.z < -0.1; f.phase += (back ? -1 : 1) * s / stepLength('shamble', 'chase', w) * dt;
+        pose = gait('shamble', 'chase', w, f.phase, f.flip); if (s < 0.6) { mix(D.idle, pose, s / 0.6, pA); pose = pA; } const q = this.clock * 0.9 + f.orbit * 9; nudge(pose, 'ch', Math.sin(q) * 0.05, Math.sin(q * 0.7) * 0.08, Math.sin(q * 1.3) * 0.05); nudge(pose, 'hd', Math.sin(q * 1.1) * 0.07, Math.sin(q * 0.8) * 0.14, Math.sin(q * 0.6) * 0.1); // no two of them sway alike
+        if (f.kind === 'leaper') { nudge(pose, 'ch', 0.28, 0, 0); nudge(pose, 'hd', -0.35, 0, 0); pose[1] -= 0.07; }
+        if (this.ended || P.state === 'dead') { if (d < 2.5) { f.v.x *= 0.5; f.v.z *= 0.5; } break; }
+        if (f.boss) { if (f.hp < f.max * 0.5 && !f.summoned) { f.summoned = true; f.go('call', 0.15); play('roar'); } else if (near && f.cool <= 0) { if (d < 3 && Math.random() < 0.45) { f.go('slamA', 0.15); f.warn = 0.8; } else if (d < reach + 0.4) { f.go('wind', 0.12); f.warn = 0.5; this.say('snarl', f.p); } else if (d > 4.2 && d < 11) { f.go('charge', 0.15); f.warn = 0.7; play('roar'); } } }
+        else if (near && (token || (f.grabCool < 0 && d < reach)) && f.cool <= 0) { if (f.kind === 'leaper' && d > 2.6 && d < 5.2) { this.say('shriek', f.p, { delay: 0.25 }); f.go('crouch', 0.22); f.warn = 0.45; this.busy++; } else if (d < reach) { const behind = Math.sin(P.yaw) * -dx + Math.cos(P.yaw) * -dz < 0.3 * d; if (f.grabCool < 0 && behind && !P.by && (P.state === 'move' || P.state === 'attack') && f.kind === 'walker' && this.stage !== 0) { f.go('reach', 0.4); f.warn = 0.5; } else { f.go('wind', 0.2); f.warn = 0.5; f.blow = Math.random() < 0.6 ? 'swipe' : 'hook'; f.flip = !f.flip; } this.busy++; if (Math.random() < 0.5) this.say(Math.random() < 0.45 ? 'shriek' : 'groan', { ...f.p, scale: f.scale }); } }
+        break; }
+      case 'wind': pose = nudge(clip(f.blow, track(BLOWS[f.blow], f.t), f.flip), 'ch', 0.16, 0, 0); fr(10); f.yaw = turn(f.yaw, face, dt * 6); if (f.t > (f.boss ? 0.42 : 0.46)) { f.go('claw', 0.09); const s = f.boss ? 6 : 4; f.v.set(Math.sin(f.yaw) * s, 0, Math.cos(f.yaw) * s); } break;
+      case 'claw': pose = nudge(clip(f.blow, track(BLOWS[f.blow], 0.46 + f.t), f.flip), 'ch', 0.22, 0, 0); fr(8); if (!f.did && f.t > 0.07) { f.did = true; if (near && d < reach + 0.25 && Math.abs(wrap(face - f.yaw)) < 1) this.hurt(f.dmg, f.p); } if (f.t > 0.45) { if (f.boss && !f.second && Math.random() < 0.6) { f.second = true; f.flip = !f.flip; f.go('wind', 0.16); f.warn = 0.4; } else { f.second = false; f.cool = f.boss ? rnd(0.7, 1.5) : rnd(0.8, 1.8); f.go('walk', 0.25); } } break;
+      case 'reach': pose = D.grab; fr(10); f.yaw = turn(f.yaw, face, dt * 6); if (f.t > 0.5) { f.grabCool = 9; if (near && d < 1.7 && P.inv <= 0 && !P.air && !P.by && P.state !== 'dodge' && P.state !== 'chi' && !this.ended) { P.by = f; P.mash = 0; this.act('held', 0.1); this.rig.staff.visible = true; f.go('hold', 0.1); this.ui.mash(true); this.say('shriek', f.p, { rate: 0.9, duck: 0.4 }); P.combo = 0; } else f.go('claw', 0.1); } break;
+      case 'hold': { pose = D.grab; solid = false; f.v.set(0, 0, 0); f.p.set(P.p.x - Math.sin(P.yaw) * 0.38, P.p.y, P.p.z - Math.cos(P.yaw) * 0.38); f.yaw = P.yaw; if (P.by !== f) f.go('walk'); break; }
+      case 'crouch': pose = clip('squat', f.t * 30); fr(9); f.yaw = turn(f.yaw, face, dt * 8); if (f.t > 0.45) { f.go('pounce', 0.08); const T = 0.55; f.v.set(dx / T * 0.92, 4.9, dz / T * 0.92); f.p.y += 0.02; } break;
+      case 'pounce': { pose = clip('leap', clamp(7 + f.t / 0.55 * 17, 7, 24), f.flip); f.v.y -= 18 * dt; f.p.y += f.v.y * dt; if (!f.did && d < 1.1 && Math.abs(f.p.y - P.p.y) < 1.5) { f.did = true; this.hurt(f.dmg, f.p); } const y = ground(f.p.x, f.p.z, G).y; if (f.v.y < 0 && f.p.y <= y) { f.p.y = y; f.v.set(0, 0, 0); f.cool = rnd(1.5, 2.6); f.go('land', 0.08); f.t = -0.35; this.fx.dust(f.p.x, y, f.p.z, 5); } break; }
+      case 'slamA': pose = clip('hammer', track([[0, 1], [0.6, 12], [0.8, 17]], f.t)); fr(9); f.yaw = turn(f.yaw, face, dt * 4); if (f.t > 0.8) { f.go('slamB', 0.08); } break;
+      case 'slamB': pose = clip('hammer', track([[0, 17], [0.08, 21], [0.3, 25], [0.95, 34]], f.t)); fr(12); if (!f.did && f.t > 0.08) { f.did = true; const x = f.p.x + Math.sin(f.yaw) * 1.3, z = f.p.z + Math.cos(f.yaw) * 1.3; this.fx.ring(x, f.p.y, z, 4, 0.5, '#ff9a6a'); this.fx.dust(x, f.p.y, z, 18, 1.5); play('slam'); this.shake(0.6); if (Math.hypot(P.p.x - x, P.p.z - z) < 3.4 && near && !P.air) this.hurt(24, { x, z }, { kb: 8 }); } if (f.t > 0.95) { f.cool = rnd(0.8, 1.5); f.go('walk', 0.3); } break;
+      case 'charge': { if (f.t < 0.7) { pose = clip('swipe', track([[0, 3], [0.7, 14]], f.t), f.flip); fr(9); f.yaw = turn(f.yaw, face, dt * 7); } else { f.v.set(Math.sin(f.yaw) * 10.5, 0, Math.cos(f.yaw) * 10.5); f.phase += dt * 2.3; pose = clip('chase', f.phase); nudge(pose, 'ch', 0.15, 0, 0); if (!f.did && d < 1.7 && near) { f.did = true; if ((P.state === 'move' || P.state === 'attack' || P.state === 'kick') && !P.air && P.inv <= 0 && !P.by && !this.ended && Math.abs(wrap(P.yaw - f.yaw)) > 1.6) { this.lock(f); break; } this.hurt(22, f.p, { kb: 10 }); } if (f.t > 1.45 || Math.hypot(f.p.x - BELL.x, f.p.z - BELL.z) < 2.2) { f.cool = rnd(1, 1.8); f.go('land', 0.15); } } break; }
+      case 'call': pose = clip('hammer', track([[0, 1], [0.35, 12], [0.9, 13]], f.t)); fr(9); if (f.t > 0.9) { for (let i = 0; i < 3; i++) this.spawn({ where: 'rail', kind: i ? 'walker' : 'leaper' }); f.cool = 1; f.go('walk', 0.25); } break;
+      case 'press': pose = f.pose ||= new Float32Array(N); pose.set(D.press); nudge(pose, 'hd', Math.sin(f.t * 9) * 0.05, Math.sin(f.t * 5) * 0.08, 0); f.v.set(0, 0, 0); solid = false; if (P.by !== f) f.go('walk', 0.25); break;
+      case 'stun': if (f.chin > 0) { f.chin -= dt; fr(6); pose = nudge(nudge(clip('reel', 12), 'ch', -0.45, 0, 0), 'hd', -1.0, 0, 0); break; } pose = nudge(clip('reel', 16 + Math.sin(f.t * 2.2) * 6), 'ch', 0.15, 0, Math.sin(f.t * 1.7) * 0.12); fr(8); if (f.stunT <= 0) { f.cool = 0.8; f.go('walk', 0.3); } break;
+      case 'hurt': pose = clip('reel', track([[0, 4], [0.12, 14], [0.46, 29]], f.t), !!f.side); fr(8); if (f.t > (f.kind === 'brute' ? 0.22 : 0.46)) { f.cool = Math.max(f.cool, 0.35); f.go('walk', 0.2); } break;
+      case 'fly': solid = false; pose = clip('fall', 5 + Math.min(1.1, f.t / f.air) * 23, f.flip); this.fly(f, dt, ground(f.p.x, f.p.z, G)); break;
+      case 'down': case 'dead': { solid = f.state === 'down'; pose = clip('fall', track(solid ? [[0, 28], [0.24, 36], [0.7, 37], [1.5, 68]] : f.prone ? [[0, 28], [0.24, 36], [0.95, 48]] : [[0, 28], [0.26, 36]], f.t), f.flip); const s = Math.hypot(f.v.x, f.v.z); if (ground(f.p.x, f.p.z, G).kind === 'stairs' && s > 0.4) { f.v.z += 3 * dt; f.roll = (f.roll || 0) + dt * s * 1.4; f.slide = true; if (f.p.z > -13 || f.t > 2.2) f.v.z *= 0.5; } fr(G.kind === 'stairs' ? 1.2 : 6); if (!solid) { const z = f.p.z; f.p.x += f.v.x * dt; f.p.z += f.v.z * dt; confine(f.p, z, 0.3); } f.p.y = ground(f.p.x, f.p.z, G).y; if (f.state === 'down' && f.t > 1.5) { f.go('rise', 0.42); f.roll = 0; } if (f.state === 'dead' && f.t > 7) { f.p.y -= (f.t - 7) * 0.4; if (f.t > 8.4) { f.used = false; f.rig.root.visible = false; } } break; }
+      case 'rise': pose = clip('squat', f.t * 30); if (f.t > 0.42) { f.cool = rnd(0.5, 1.1); f.go('walk', 0.45); } break;
+    }
+    if (solid) {
+      if (f.state !== 'down') for (const o of this.foes) if (o !== f && o.alive && o.state !== 'fly' && o.state !== 'perch') { const x = f.p.x - o.p.x, z = f.p.z - o.p.z, q = Math.hypot(x, z), r = 0.95; if (q < r && q > 0.01) { f.p.x += x / q * (r - q) * 0.25; f.p.z += z / q * (r - q) * 0.25; } }
+      const z = f.p.z; f.p.x += f.v.x * dt; f.p.z += f.v.z * dt; confine(f.p, z, f.boss ? 0.7 : 0.38); if (f.state !== 'pounce') f.p.y = lerp(f.p.y, ground(f.p.x, f.p.z, G).y, Math.min(1, dt * 15));
+    }
+    // the recordings carry the body down; here it only follows the slope and rolls on stairs
+    pose ||= D.idle; const flat = f.state === 'down' || f.state === 'dead', st = flat && ground(f.p.x, f.p.z, G).kind === 'stairs'; f.slope = lerp(f.slope, st ? SLOPE : 0, Math.min(1, dt * 10));
+    R.root.position.copy(f.p); R.tilt.rotation.x = f.slope; R.turn.rotation.y = f.yaw + (f.state === 'fly' ? f.spinV * f.t : 0); const ro = flat ? f.roll || 0 : 0; if (f.state === 'fly' && f.trip) { const k = clamp(f.t / Math.max(0.3, f.air), 0, 1); R.tumble(-0.55 * Math.sin(k * Math.PI), 0.9); } else if (R.body.rotation.x) R.tumble(0); R.body.rotation.z = ro; if (!(f.state === 'fly' && f.trip)) R.body.position.set(0.17 * Math.sin(ro), 0.17 * (1 - Math.cos(ro)), 0); R.shiver = f.state === 'stun' ? 0.03 : f.warn > 0 ? 0.045 : 0; R.set(pose, dt);
+    if (f.flash > 0.02) R.glow(f.flash * 0.035, f.flash * 0.028, f.flash * 0.02); else if (f.warn > 0) { const k = 0.16 + Math.sin(f.t * 32) * 0.1; R.glow(k * 0.17, k * 0.014, 0); } else if (f.stunT > 0) R.glow(0.12, 0.1, 0.02); else R.glow(0, 0, 0);
+  }
+  fly(f, dt, _) {
+    f.v.y -= 19 * dt; const o = f.p.clone(), p = f.p; p.addScaledVector(f.v, dt); const g = ground(p.x, p.z, G), hitWall = (ax) => { f.v[ax] *= -0.3; p[ax] = o[ax]; this.fx.dust(p.x, p.y + 0.8, p.z, 7); play('thud'); this.shake(0.12); if (f.alive) { f.hp -= 6; if (f.hp <= 0) { f.alive = false; f.hp = 0; this.kills++; this.score += 150; this.pl.chi = Math.min(100, this.pl.chi + 7); this.ui.hud(this); } } };
+    if (o.z > STAIR.z0) { if (Math.abs(p.x) > 15.4 && p.y < 2.7) hitWall('x'); if (p.z > 15.4 && p.y < 2.7 && !(Math.abs(p.x) < 2.6 && this.world.gateOpen > 0.5)) hitWall('z'); if (p.z < STAIR.z0 && Math.abs(p.x) > 4.8 && p.y < 4) hitWall('z'); }
+    for (const s of solids) { if (s.off || (s.y > 1) !== (p.y > 6)) continue; if (Math.hypot(p.x - s.x, p.z - s.z) < s.r + 0.35 && p.y - (s.y > 1 ? TOP : 0) < 2.4) { const D_ = this.world.dummies.find(d => d.solid === s); if (D_) { this.breakDummy(D_); f.v.multiplyScalar(0.45); if (f.alive && (f.hp -= 16) <= 0) { f.hp = 1; this.strike(f, 5, f.v.x, f.v.z, 4, { sfx: null }); } this.score += 50; } else { hitWall('x'); f.v.z *= -0.3; p.z = o.z; if (s.z === BELL.z && !this.world.ring) { this.gong(0.5); this.world.ring = 1; } } } }
+    if (f.bowl && Math.hypot(f.v.x, f.v.z) > 4) for (const e of this.foes) if (e !== f && e.alive && e.state !== 'fly' && e.state !== 'perch' && e.state !== 'down' && !e.boss && e.p.distanceTo(p) < 1) { this.strike(e, 8, f.v.x, f.v.z, 5.5, { fling: true, up: 3.6, sfx: 'kick' }); f.v.x *= 0.6; f.v.z *= 0.6; }
+    if (p.y <= G.y || p.y < -12) {
+      if (G.kind === 'water') { this.fx.splash(p.x, -0.4, p.z); play('splash'); this.out(f, 'Into the pond'); }
+      else if (G.kind === 'bush' || G.kind === 'abyss') { if (G.kind === 'bush') { this.fx.leaves(p.x, G.y, p.z); play('thud'); } this.out(f, 'Off the mountain'); }
+      else { p.y = G.y; const v = -f.v.y; this.fx.dust(p.x, G.y, p.z, 7, 1); play('thud'); if (v > 9 && f.alive) { f.hp -= (v - 8) * 6; if (f.hp <= 0) { f.alive = false; this.kills++; this.score += 150; this.ui.hud(this); } } f.v.y = 0; f.v.x *= 0.5; f.v.z *= 0.5; if (G.kind === 'stairs') { f.v.z += 3; f.v.x *= 0.4; } f.roll = 0; f.go(f.alive ? 'down' : 'dead', 0.1); }
+    }
+  }
+  out(f, text) { if (f.alive) { this.kill(f, 0, 0, 0, { gone: true }); this.ui.pop(text); } else { this.ringouts++; this.score += 100; f.used = false; f.state = 'gone'; f.rig.root.visible = false; } f.used = false; f.rig.root.visible = false; }
+  gong(power = 1) {
+    play('gong'); this.shake(0.7 * power); this.fx.ring(BELL.x, TOP + 0.1, BELL.z, 14, 0.9, '#ffe2a0'); this.fx.ring(BELL.x, TOP + 1.6, BELL.z, 11, 0.7, '#ffe2a0');
+    for (const f of this.foes) if (f.alive && f.p.y > 6 && f.p.distanceTo(this.pl.p) < 40) { if (f.boss) { if (f.state !== 'perch') { f.stunT = 4.2 * power; f.warn = 0; this.ui.pop('Staggered'); } } else if (f.state !== 'perch') { const dx = f.p.x - BELL.x, dz = f.p.z - BELL.z; this.strike(f, 10 * power, dx, dz, 4.5, { fling: true, up: 4, sfx: null, noChi: true }); } }
+  }
+  logHits() {
+    const W = this.world; if (Math.abs(W.swingV) < 0.7 || Math.abs(W.swing) > 0.75) return; const z = LOG.z - Math.sin(W.swing) * LOG.len, y = LOG.pivot - Math.cos(W.swing) * LOG.len, s = -Math.sign(W.swingV);
+    for (const f of this.foes) if (f.alive && f.state !== 'fly' && f.state !== 'perch' && Math.abs(f.p.x) < 1 && Math.abs(f.p.z - z) < 1.8 && f.p.y < y && f.p.y > y - 2.4) { if (f.logT > this.clock) continue; f.logT = this.clock + 0.7; play('slam'); this.shake(0.4); this.stop = 0.07; if (f.boss) f.stunT = Math.max(f.stunT, 1.6); this.strike(f, 45, (Math.random() - 0.5) * 0.4, s, 14, { fling: true, up: 5.5, big: true }); }
+  }
+
+  // ---------- camera ----------
+  camera_(dt) {
+    const c = this.cam, P = this.pl, t = c.look;
+    if (this.mode === 'title') { const a = 0.35 + Math.sin(this.clock * 0.13) * 0.3; c.pos.set(P.p.x + Math.sin(a) * 5.4 + 0.6, 1.25, P.p.z + Math.cos(a) * 5.4); t.set(P.p.x + (this.camera.aspect > 1.9 ? -2.3 : this.camera.aspect > 1 ? -1.5 : 0), 1.85, P.p.z); this.camera.position.copy(c.pos); this.camera.lookAt(t); return; }
+    if (input.lookX || input.lookY) { c.yaw -= input.lookX; c.pitch = clamp(c.pitch + input.lookY, -0.22, 0.95); input.lookX = input.lookY = 0; c.idle = 0; } else c.idle += dt;
+    const sp = Math.hypot(P.v.x, P.v.z); if (c.idle > (input.touch ? 0.6 : 2.2) && P.state === 'move' && sp > 2) { const k = wrap(P.yaw - c.yaw); if (Math.abs(k) < 2.5) c.yaw += k * dt * 1.1; }
+    if (c.focus > 0) { c.focus -= dt; c.yaw = turn(c.yaw, Math.atan2(this.boss.p.x - P.p.x, this.boss.p.z - P.p.z), dt * 4); }
+    if (P.state === 'dead' || (this.ended && P.state === 'calm')) c.yaw += dt * 0.25;
+    const st = ground(P.p.x, P.p.z, G).kind === 'stairs' && !P.air ? 0.1 * Math.cos(c.yaw) : 0, pitch = clamp(c.pitch + st, -0.3, 1), wide = this.alive > 4 ? 0.8 : 0, fit = this.camera.aspect < 1 ? 1.35 : 1, bossOn = this.boss.alive ? 1 : 0; c.dist = lerp(c.dist, (3.9 + wide + bossOn) * fit, dt * 2);
+    const tx = P.p.x, ty = P.p.y + 1.42, tz = P.p.z; t.x = lerp(t.x, tx, Math.min(1, dt * 14)); t.y = lerp(t.y, ty, Math.min(1, dt * 9)); t.z = lerp(t.z, tz, Math.min(1, dt * 14)); if (t.distanceTo(P.p) > 9) t.set(tx, ty, tz);
+    const cp = Math.cos(pitch), dx = -Math.sin(c.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(c.yaw) * cp; let L = 0.6; while (L < c.dist && !camHits(t.x + dx * (L + 0.25), t.y + dy * (L + 0.25), t.z + dz * (L + 0.25))) L += 0.12; c.len = c.len === undefined || L < c.len ? L : lerp(c.len, L, Math.min(1, dt * 4));
+    c.shake = Math.max(0, c.shake - dt * 1.9); const q = c.shake * c.shake * 0.34, n = () => (Math.random() - 0.5) * q; this.camera.position.set(t.x + dx * c.len + n(), t.y + dy * c.len + n(), t.z + dz * c.len + n()); this.camera.lookAt(t.x, t.y + 0.12, t.z);
+  }
+  update(real) {
+    this.clock = (this.clock || 0) + real; let dt = real; if (this.slow > 0) { this.slow -= real; dt *= 0.32; } if (this.stop > 0) { this.stop -= real; dt *= 0.04; }
+    this.flow(dt); this.busy = 0; for (const f of this.foes) if (f.alive && ['wind', 'claw', 'reach', 'hold', 'crouch', 'pounce'].includes(f.state)) this.busy++;
+    this.player(dt); for (const f of this.foes) if (f.used) this.foe(f, dt); this.logHits(); if (this.world.update(dt, this.camera.position) === 'gong') this.gong(); this.fx.update(dt); this.camera_(real);
+    let n = 0; if (this.mode !== 'title') for (const f of this.foes) if (n < 3 && f.alive && f.warn > 0) { const a = wrap(this.cam.yaw - Math.atan2(f.p.x - this.pl.p.x, f.p.z - this.pl.p.z)); if (Math.abs(a) > 0.75) this.ui.threat(n++, a); } while (n < 3) this.ui.threat(n++, null);
+    if (this.boss.used) this.ui.bossHp(this.boss.hp / this.boss.max); const p = this.pl.p, L = this.light, s = 17 / L.shadow.mapSize.x, B = this.sunAxes ||= [V(13, 0, 15).normalize(), V(-15, 24, 13).cross(V(13, 0, 15)).normalize()], T = L.target.position.copy(p); T.y += 0.8; for (const a of B) { const d = T.dot(a); T.addScaledVector(a, Math.round(d / s) * s - d); } L.position.copy(T).add(this.sun ||= V(-15, 24, 13)); L.target.updateMatrixWorld(); // moves in whole shadow texels, so edges never crawl
+  }
+}

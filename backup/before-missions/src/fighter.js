@@ -1,0 +1,173 @@
+// Loads the sculpted characters and drives them: poses in, bones out, both fists locked to the staff.
+import * as THREE from 'three';
+import { clamp } from './art.js';
+import { N, M, D, SLOT, mix, readMotion } from './poses.js';
+export * from './poses.js';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const NAMES = ['hips', 'spine', 'chest', 'neck', 'head', 'cL', 'aL', 'eL', 'tL', 'hL', 'cR', 'aR', 'eR', 'tR', 'hR', 'lL', 'kL', 'fL', 'oL', 'lR', 'kR', 'fR', 'oR', 'sash'];
+const I = Object.fromEntries(NAMES.map((n, i) => [n, i]));
+const SIDE = { c: [0.061, 1.4383, -0.0357], a: [0.1876, 1.4357, -0.0617], e: [0.4616, 1.4357, -0.0617], t: [0.4616, 1.4357, -0.0617], h: [0.7378, 1.4357, -0.0617], l: [0.0912, 0.9314, -0.0006], k: [0.0937, 0.5254, -0.0057], f: [0.0912, 0.1049, -0.0263], o: [0.095, 0.0328, 0.1134] };
+const MID = { hips: [0, 0.98, 0], spine: [0, 1.08, -0.01], chest: [0, 1.2, -0.02], neck: [0, 1.4975, -0.0348], head: [0, 1.6008, -0.0034], sash: [0.07, 1.0, 0.16] };
+const BIND = NAMES.map(n => { const b = MID[n] || SIDE[n[0]]; return V(MID[n] || n[1] === 'L' ? b[0] : -b[0], b[1], b[2]); });
+// The body was modelled with its arms out. Arm bones work in a hanging frame, so their inverse binds include the quarter turn.
+const INVERSE = NAMES.map((n, i) => { const t = new THREE.Matrix4().makeTranslation(-BIND[i].x, -BIND[i].y, -BIND[i].z); return !MID[n] && 'aeth'.includes(n[0]) ? new THREE.Matrix4().makeRotationZ(n[1] === 'L' ? -Math.PI / 2 : Math.PI / 2).multiply(t) : t; });
+const ARM = [0.274, 0.2762], LEG = [0.406, 0.4213], PALM = [0.043, -0.1, 0.01]; // PALM: centre of the closed fist from the wrist
+
+// ---------- assets ----------
+const lib = {}, tex = {}; const BASE = import.meta.env.BASE_URL + 'char/';
+function readMesh(buf) {
+  const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))); let at = 4 + n;
+  const take = (T, c) => { const a = new T(buf, at, c); at += Math.ceil(a.byteLength / 4) * 4; return a; };
+  const nv = head.reduce((s, h) => s + h.v, 0), ni = head.reduce((s, h) => s + h.i, 0), g = new THREE.BufferGeometry(), A = { position: [Float32Array, 3], normal: [Int8Array, 4, true], uv: [Float32Array, 2], color: [Float32Array, 3], skinIndex: [Uint8Array, 4], skinWeight: [Uint8Array, 4, true] }, out = {};
+  for (const k in A) out[k] = new A[k][0](nv * A[k][1]); const index = new Uint16Array(ni); let v = 0, i = 0;
+  head.forEach((h, m) => {
+    out.position.set(take(Float32Array, h.v * 3), v * 3); out.normal.set(take(Int8Array, h.v * 4), v * 4); out.uv.set(take(Float32Array, h.v * 2), v * 2);
+    const c = take(Uint8Array, h.v * 4); for (let j = 0; j < h.v; j++) for (let k = 0; k < 3; k++) out.color[(v + j) * 3 + k] = Math.pow(c[j * 4 + k] / 255, 2.2);
+    out.skinIndex.set(take(Uint8Array, h.v * 4), v * 4); out.skinWeight.set(take(Uint8Array, h.v * 4), v * 4); const x = take(Uint16Array, h.i); for (let j = 0; j < h.i; j++) index[i + j] = x[j] + v; g.addGroup(i, h.i, m); v += h.v; i += h.i;
+  });
+  for (const k in A) g.setAttribute(k, new THREE.BufferAttribute(out[k], A[k][1], !!A[k][2])); g.setIndex(new THREE.BufferAttribute(index, 1)); return g;
+}
+export async function loadCharacters(renderer) {
+  const loader = new THREE.TextureLoader(), small = matchMedia('(pointer: coarse)').matches, T = async (n, srgb, tile) => { const t = await loader.loadAsync(BASE + n + '.webp'); if (small && !tile) { const c = document.createElement('canvas'); c.width = c.height = 1024; c.getContext('2d').drawImage(t.image, 0, 0, 1024, 1024); t.image = c; } // phones keep a quarter of the memory
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace; if (tile) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); tex[n] = t; };
+  await Promise.all([fetch(BASE + 'motion.bin').then(r => { if (!r.ok) throw Error('motion'); return r.arrayBuffer(); }).then(readMotion), T('fabric', true, true), T('fabric_n', false, true), T('dead2', true), T('dead2_n'), ...['monk', 'dead', 'boss'].flatMap(k => [T(k, true), T(k + '_n'), fetch(BASE + k + '.bin').then(r => { if (!r.ok) throw Error(k); return r.arrayBuffer(); }).then(b => { lib[k] = readMesh(b); })])]);
+}
+/** Light that wraps past the terminator and a cool sky edge, so skin and cloth read as solid under one sun. */
+function soften(m, wrap, warm, rim, glint = 0, { paint = 0.72, tint = 1, glow = 0, crisp = 0 } = {}) {
+  m.onBeforeCompile = s => {
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <opaque_fragment>', `
+        #if NUM_DIR_LIGHTS > 0
+          float ndl = dot(normal, directionalLights[0].direction), wr = max(0., (ndl + ${wrap.toFixed(2)}) / ${(1 + wrap).toFixed(2)}) - max(0., ndl);
+          outgoingLight += diffuseColor.rgb * directionalLights[0].color * wr * vec3(${warm.join()}) * .32;
+        #endif
+        float rm = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.5); outgoingLight += (diffuseColor.rgb * .6 + .05) * vec3(.72, .9, 1.) * rm * ${rim.toFixed(2)} * (normal.y * .5 + .6);
+        ${glint ? `vec3 rf = reflect(-normalize(vViewPosition), normal); outgoingLight += vec3(.85, .93, 1.) * smoothstep(.80, .97, dot(rf, normalize(mat3(viewMatrix) * vec3(-.35, .62, .1) + vec3(0., 0., .75)))) * ${glint.toFixed(2)};` : ''} // window of sky in a wet surface
+        { // painted, not photographed: light gathers into broad tones with soft edges, shadows stay warm, and form turns away into a dark drawn line
+          vec3 base = max(diffuseColor.rgb, vec3(.012)); float lit = dot(outgoingLight, vec3(.3, .59, .11)) / dot(base, vec3(.3, .59, .11));
+          float br = sin(vViewPosition.x * 38. + vViewPosition.y * 61.) * sin(vViewPosition.y * 47. - vViewPosition.x * 23.) * ${crisp ? '.018' : '.05'}, l = lit + br * lit;
+          float tone = .40 + .34 * ${crisp ? 'smoothstep(.54, .62, l) + .34 * smoothstep(1.04, 1.15, l) + .22 * smoothstep(1.85, 2.0, l)' : 'smoothstep(.50, .66, l) + .34 * smoothstep(.98, 1.22, l) + .22 * smoothstep(1.75, 2.1, l)'};
+          vec3 ink = mix(vec3(1.), mix(vec3(.80, .62, .66), vec3(1.), smoothstep(.45, 1.05, l)), ${tint.toFixed(2)});
+          outgoingLight = mix(outgoingLight, base * tone * ink, ${paint.toFixed(2)});
+          float edge = abs(dot(normal, normalize(vViewPosition))); outgoingLight *= mix(.30, 1., smoothstep(.10, .30, edge));
+          ${glow ? 'if (vColor.r > .55 && vColor.g < .45 && vColor.b < .36) outgoingLight = vColor * vec3(3.2, 1.5, 1.2);' : ''}
+        }
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'soft' + wrap + warm + rim + glint + paint + tint + glow + crisp; return m;
+}
+const TINT = ['#ffffff', '#e9eee0', '#ece8ee', '#efe8dc'];
+const materials = (kind, seed) => {
+  const skin = kind === 'dead' && seed % 2 ? 'dead2' : kind, dead = kind !== 'monk';
+  const wet = soften(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: dead ? 0.3 : 0.16, side: THREE.DoubleSide }), 0.35, [1, 0.8, 0.7], 0.3, dead ? 0 : 0.5, { paint: 0.3, glow: dead ? 1 : 0 }), hair = soften(new THREE.MeshStandardMaterial({ map: tex.fabric, vertexColors: true, roughness: 0.5, side: THREE.DoubleSide, color: '#ffffff' }), 0.4, [1, 0.9, 0.8], 0.4); hair.visible = seed % 4 !== 3;
+  return [
+    soften(new THREE.MeshStandardMaterial({ map: tex[skin], normalMap: tex[skin + '_n'], normalScale: new THREE.Vector2(1, 1), vertexColors: true, roughness: dead ? 0.6 : 0.56, shadowSide: THREE.BackSide, color: dead ? new THREE.Color(kind === 'dead' ? TINT[seed % 4] : '#ffffff').multiply(new THREE.Color(1.05, 1.08, 1.05)) : '#ffffff' }), 0.45, dead ? [0.7, 0.55, 0.5] : [1, 0.42, 0.26], dead ? 0.9 : 0.75, 0, { crisp: dead ? 0 : 1 }),
+    soften(new THREE.MeshStandardMaterial({ map: tex.fabric, normalMap: tex.fabric_n, normalScale: new THREE.Vector2(0.22, 0.22), vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, shadowSide: THREE.BackSide, color: kind === 'dead' ? new THREE.Color(CLOTH[(seed * 3) % 7]).multiply(new THREE.Color(1.95, 2.15, 1.35)) : kind === 'boss' ? new THREE.Color(1.35, 1.35, 1.35) : '#ffffff' }), 0.3, [1, 0.85, 0.75], 0.9, 0, { crisp: dead ? 0 : 1 }), wet, hair];
+};
+const CLOTH = ['#ffffff', '#e2dff0', '#fff1ee', '#d6d2dc', '#f2ecff', '#ffffff', '#e8e2e2'];
+
+// The ink line: the same body, a hair larger, seen from inside. Its width is set on the screen, so far figures are not swallowed by it.
+const NONE = new THREE.MeshBasicMaterial({ visible: false }), INK = new THREE.MeshBasicMaterial({ color: '#1a1016', side: THREE.BackSide, fog: true });
+INK.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <skinnormal_vertex>', '').replace('#include <project_vertex>', `
+  vec3 inkN = normal; { mat4 sm = skinWeight.x * getBoneMatrix(skinIndex.x) + skinWeight.y * getBoneMatrix(skinIndex.y) + skinWeight.z * getBoneMatrix(skinIndex.z) + skinWeight.w * getBoneMatrix(skinIndex.w); inkN = normalize((bindMatrixInverse * (sm * (bindMatrix * vec4(normal, 0.)))).xyz); }
+  float inkD = -(modelViewMatrix * vec4(transformed, 1.)).z; transformed += inkN * clamp(inkD * .00105, .0008, .009);
+  #include <project_vertex>`); };
+
+let staffGeo;
+function makeStaff() {
+  if (!staffGeo) { staffGeo = new THREE.CylinderGeometry(0.0175, 0.0205, 2.1, 14, 40); staffGeo.rotateX(Math.PI / 2); const p = staffGeo.attributes.position, c = [], k = new THREE.Color(), w = new THREE.Color(); for (let i = 0; i < p.count; i++) { const z = p.getZ(i), a = Math.atan2(p.getY(i), p.getX(i)); p.setX(i, p.getX(i) + Math.sin(z * 5) * 0.0022); k.set('#cf9450').lerp(w.set('#9a6430'), 0.5 + 0.5 * Math.sin(a * 5 + Math.sin(z * 7) * 1.4 + z * 3)); if (Math.abs(z) > 0.97) k.set('#6b4526'); if (Math.abs(z) < 0.42) k.multiplyScalar(0.9); c.push(k.r, k.g, k.b); } staffGeo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); }
+  const m = new THREE.Mesh(staffGeo, soften(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }), 0.2, [1, 0.8, 0.6], 0.6)); m.castShadow = true; return m;
+}
+
+// ---------- the rig ----------
+const Q = () => new THREE.Quaternion(), q1 = Q(), q2 = Q(), hq = Q(), fq = Q(), e1 = new THREE.Euler(0, 0, 0, 'YXZ'), m4 = new THREE.Matrix4(), ID = Q();
+const S0 = V(), C0 = V(), T = V(), T2 = V(), AX = V(), AT = V(), GP = V(), W = V(), Zr = V(), dir = V(), X = V(), Y = V(), Zz = V(), J = V(), E = V(), off = V(), P1 = V(), P2 = V(), D1 = V();
+const place = (b, from, i, j) => b.position.copy(BIND[i]).sub(BIND[j]).applyQuaternion(from.quaternion).add(from.position);
+
+export class Rig {
+  constructor(kind, seed = 0) {
+    this.kind = kind; this.root = new THREE.Group(); this.tilt = new THREE.Group(); this.turn = new THREE.Group(); this.body = new THREE.Group(); // place > slope > yaw > tumble
+    this.root.add(this.tilt); this.tilt.add(this.turn); this.turn.add(this.body);
+    this.bones = BIND.map(b => { const o = new THREE.Bone(); o.position.copy(b); this.body.add(o); return o; });
+    this.mats = materials(kind, seed); this.mesh = new THREE.SkinnedMesh(lib[kind], this.mats); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.renderOrder = -1; // nearest things first, so what they hide is never shaded
+   
+    this.body.add(this.mesh); this.mesh.bind(new THREE.Skeleton(this.bones, INVERSE), new THREE.Matrix4());
+    this.line = new THREE.SkinnedMesh(lib[kind], [INK, INK, NONE, NONE]); this.line.frustumCulled = false; this.body.add(this.line); this.line.bind(this.mesh.skeleton, this.mesh.bindMatrix);
+    if (kind === 'monk') { this.staff = makeStaff(); this.body.add(this.staff); }
+    this.p = new Float32Array(N); this.from = new Float32Array(N); this.fade = 1; this.fadeLen = 0.1; this.sway = V(); this.swayV = V(); this.shiver = 0; this.time = Math.random() * 9; this.flip = { L: 1, R: 1 }; this.swing = { L: 0, R: 0 }; this.grip = { L: 0, R: 0 }; this.pole = { L: V(-0.5, 0.65, 0.55), R: V(0.5, 0.65, 0.55) }; this.dir = V(0, 0, 1);
+    this.p.set((kind === 'monk' ? M : D).idle); this.apply();
+  }
+  blend(sec = 0.1) { this.from.set(this.p); this.fade = 0; this.fadeLen = sec; }
+  /** Play a target pose, cross-fading from wherever the body was at the last blend(). */
+  set(target, dt) {
+    this.time += dt; this.fade = Math.min(1, this.fade + dt / this.fadeLen); const k = this.fade * this.fade * (3 - 2 * this.fade);
+    if (k >= 1) this.p.set(target); else mix(this.from, target, k, this.p);
+    this.p[1] += Math.sin(this.time * 2.4) * 0.004;
+    if (this.shiver) for (let i = 7; i < 21; i++) this.p[i] += (Math.random() - 0.5) * this.shiver * (i < 15 ? 0.5 : 1);
+    this.apply();
+  }
+  glow(r, g, b) { for (const m of this.mats) m.emissive.setRGB(r, g, b); }
+  /** Two bone reach. Leaves the joint in J and the end in E. */
+  limb(S, target, len, zref, s, A, B) {
+    dir.subVectors(target, S); const [a, b] = len, L = clamp(dir.length(), 0.12, (a + b) * 0.998); dir.normalize();
+    Zz.copy(zref).addScaledVector(dir, -zref.dot(dir)).normalize(); X.crossVectors(Zz, dir).normalize(); // plane normal shared by both segments
+    const cs = clamp((a * a + L * L - b * b) / (2 * a * L), -1, 1), sn = Math.sqrt(1 - cs * cs);
+    J.copy(S).addScaledVector(dir, a * cs).addScaledVector(Zz, s * a * sn); E.copy(S).addScaledVector(dir, L); this.aim(A, S, J); this.aim(B, J, E);
+  }
+  aim(bone, from, to) { Y.subVectors(from, to).normalize(); T2.crossVectors(X, Y); m4.makeBasis(X, Y, T2); bone.position.copy(from); bone.quaternion.setFromRotationMatrix(m4); }
+  arm(L, s, p, h, oi, dead) {
+    const pe = SLOT['e' + L];
+    const B = this.bones, [c, a, e, t, w] = ['c', 'a', 'e', 't', 'h'].map(k => B[I[k + L]]), chest = B[2], free = this.staff ? p[oi] : 1;
+    T.set(p[h], p[h + 1], p[h + 2]).applyQuaternion(chest.quaternion).add(C0); W.copy(T);
+    if (free < 1) { GP.copy(AT).addScaledVector(AX, this.grip[L]); W.lerpVectors(GP, T, free); }
+    place(c, chest, I['c' + L], 2); dir.subVectors(W, c.position).normalize().applyQuaternion(q1.copy(chest.quaternion).invert()); // the shoulder girdle follows the reach
+    c.quaternion.copy(chest.quaternion).multiply(q1.setFromEuler(e1.set(0, -s * clamp(dir.z * 0.38, -0.2, 0.4), s * clamp((dir.y + 0.35) * 0.5, -0.1, 0.5)))); S0.copy(BIND[I['a' + L]]).sub(BIND[I['c' + L]]).applyQuaternion(c.quaternion).add(c.position);
+    // elbows swing over, never snap
+    const pole = Zr.copy(this.pole[L].lerp(Zr.set(p[pe], p[pe + 1], p[pe + 2]), 0.4)).applyQuaternion(chest.quaternion); off.set(PALM[0] * -s, PALM[1], PALM[2]);
+    if (free >= 1) this.limb(S0, W, ARM, pole, -1, a, e);
+    else { // solve the wrist from the fist: knuckles across the staff, forearm behind it
+      AX.normalize(); this.limb(S0, W, ARM, pole, -1, a, e); let f = this.flip[L]; const lean = T2.set(0, 0, 1).applyQuaternion(e.quaternion).dot(AX) * f; if (lean < -0.35) f = this.flip[L] = -f;
+      const solve = sw => { // elbow swung by `sw` about the reach; returns how strained the wrist is
+        P1.copy(pole).applyAxisAngle(T2.subVectors(GP, S0).normalize(), sw * s * (1 - free)); this.limb(S0, W, ARM, P1, -1, a, e);
+        for (let i = 0; i < 4; i++) { Y.subVectors(J, E).normalize(); D1.copy(Y); T2.copy(AX).multiplyScalar(f); Y.addScaledVector(T2, -Y.dot(T2)).normalize(); const bend = Math.acos(clamp(Y.dot(D1), -1, 1)), give = Math.min(0.42, Math.max(0, bend - 0.6)); X.crossVectors(Y, T2); m4.makeBasis(X, Y, T2); hq.setFromRotationMatrix(m4); if (give > 0) hq.premultiply(q1.setFromAxisAngle(P2.crossVectors(Y, D1).normalize(), give)); W.copy(off).applyQuaternion(hq).negate().add(GP); if (free > 0) W.lerp(T, free); this.limb(S0, W, ARM, P1, -1, a, e); }
+        const bent = Y.set(0, -1, 0).applyQuaternion(hq).angleTo(D1.subVectors(E, J)); return Math.max(0, bent - 0.5) + 0.22 * Math.abs(sw) + E.distanceTo(W) * 20;
+      };
+      let sw = this.swing[L]; const c0 = solve(sw), up = solve(sw + 0.12), dn = solve(sw - 0.12); if (Math.min(up, dn) < c0 - 0.002) sw = this.swing[L] = clamp(sw + (up < dn ? 1 : -1) * (0.07 + Math.min(0.16, c0 * 0.12)) * Math.min(1, (c0 - Math.min(up, dn)) / 0.03), -1.3, 1.3); const now = solve(sw); if (now > 0.6) { f = -f; if (solve(sw) < now - 0.25) this.flip[L] = f; else { f = -f; let best = now - 0.3, to = sw; for (const q of [-1.2, -0.7, -0.2, 0.3, 0.8, 1.3]) { const c = solve(q); if (c < best) { best = c; to = q; } } if (to !== sw) sw = this.swing[L] = sw + clamp(to - sw, -0.3, 0.3); solve(sw); } }
+    }
+    w.position.copy(E); fq.copy(e.quaternion); if (dead) fq.multiply(q1.setFromAxisAngle(Y.set(0, 1, 0), -s * 0.95)); // the dead reach palms down
+    if (free < 1) w.quaternion.copy(hq).slerp(fq, free); else w.quaternion.copy(fq);
+    q2.copy(e.quaternion).invert().multiply(w.quaternion); const n = Math.hypot(q2.y, q2.w) || 1; q2.set(0, q2.y / n, 0, q2.w / n); if (q2.w < 0) q2.set(0, -q2.y, 0, -q2.w);
+    t.position.copy(e.position); t.quaternion.copy(e.quaternion).multiply(q1.copy(ID).slerp(q2, 0.7)); e.quaternion.multiply(q1.copy(ID).slerp(q2, 0.2));
+  }
+  apply() {
+    const p = this.p, B = this.bones, [hips, spine, chest, neck, head] = B, dead = !this.staff;
+    hips.position.set(p[0], p[1] + 0.05, p[2]); hips.quaternion.fromArray(p, 3).normalize(); chest.quaternion.fromArray(p, 7).normalize(); head.quaternion.fromArray(p, 11).normalize();
+    C0.set(0, 0.1, 0).applyQuaternion(hips.quaternion).add(hips.position); // arm targets are given from here
+    place(spine, hips, 1, 0); spine.quaternion.slerpQuaternions(hips.quaternion, chest.quaternion, 0.5); place(chest, spine, 2, 1); place(neck, chest, 3, 2); neck.quaternion.slerpQuaternions(chest.quaternion, head.quaternion, 0.45); place(head, neck, 4, 3);
+    if (this.staff) {
+      AX.set(p[50], p[51], p[52]).normalize(); AT.set(p[47], p[48], p[49]);
+      for (const e of [p[57] + 1.05, p[57] - 1.05]) { const y = AT.y + AX.y * e; if (y < 0.03 && this.root.visible && AT.y > 0.2) { AX.y = (0.03 - AT.y) / e; const l = Math.hypot(AX.x, AX.z) || 1, r = Math.sqrt(Math.max(0, 1 - AX.y * AX.y)) / l; AX.x *= r; AX.z *= r; } } // the ends rest on the floor, never in it
+      this.grip.L = p[54]; this.grip.R = p[53];
+      for (let n = 0; n < 4; n++) for (const [L, g, o] of [['L', 54, 55], ['R', 53, 56]]) if (p[o] < 1) { // keep the staff where both fists can hold it
+        P1.copy(BIND[I['a' + L]]).sub(BIND[2]).applyQuaternion(chest.quaternion).add(chest.position); P2.copy(AT).addScaledVector(AX, p[g]).sub(P1); const d = P2.length(), over = d - 0.585; if (over > 0) AT.addScaledVector(P2, -over / d * (1 - p[o]));
+      }
+      for (const [L, o] of [['L', 55], ['R', 56]]) if (p[o] < 1) { // still out of reach: that hand slides along the wood
+        P1.copy(BIND[I['a' + L]]).sub(BIND[2]).applyQuaternion(chest.quaternion).add(chest.position).sub(AT); const near = P1.dot(AX), gap2 = P1.lengthSq() - near * near, room = Math.sqrt(Math.max(0, 0.342 - gap2)); this.grip[L] = clamp(this.grip[L], near - room, near + room);
+      }
+      this.staff.position.copy(AT).addScaledVector(AX, p[57]); this.staff.quaternion.setFromUnitVectors(T.set(0, 0, 1), AX); this.dir.copy(AX);
+    }
+    this.arm('L', 1, p, 15, 55, dead); this.arm('R', -1, p, 18, 56, dead);
+    for (const [L, f, t, kn] of [['L', 21, 24, 35], ['R', 28, 31, 38]]) {
+      const l = B[I['l' + L]], k = B[I['k' + L]], ft = B[I['f' + L]], o = B[I['o' + L]]; S0.copy(BIND[I['l' + L]]).sub(BIND[0]).applyQuaternion(hips.quaternion).add(hips.position);
+      ft.quaternion.fromArray(p, t).normalize(); T.set(p[f], p[f + 1] + 0.025, p[f + 2]); Zr.set(p[kn], p[kn + 1], p[kn + 2]); this.limb(S0, T, LEG, Zr, 1, l, k); ft.position.copy(E);
+      const up = T.set(0, 0, 1).applyQuaternion(ft.quaternion).y, bend = clamp(-up * 1.1, 0, 0.75) * clamp((0.42 - p[f + 1]) * 5, 0.2, 1); // toes stay on the ground as the heel lifts
+      place(o, ft, I['o' + L], I['f' + L]); o.quaternion.copy(ft.quaternion).multiply(q1.setFromEuler(e1.set(-bend * 0.85, 0, 0)));
+    }
+    const sash = B[I.sash]; place(sash, hips, I.sash, 0); sash.quaternion.copy(hips.quaternion).slerp(q1.setFromEuler(e1.set(0, Math.atan2(2 * (p[4] * p[6] + p[3] * p[5]), 1 - 2 * (p[3] * p[3] + p[4] * p[4])), 0)), 0.8).multiply(q2.setFromEuler(e1.set(this.sway.z, 0, this.sway.x)));
+  }
+  /** Spring the sash against the body's velocity, given in model space. */
+  cloth(vx, vz, dt) { const s = this.sway, v = this.swayV; for (const [k, t] of [['x', clamp(-vx * 0.12, -0.8, 0.8)], ['z', clamp(vz * 0.13 - 0.12, -0.35, 0.95)]]) { v[k] += ((t - s[k]) * 90 - v[k] * 9) * dt; s[k] += v[k] * dt; } }
+  /** Head to toe rotation about a pivot height, used for rolls, falls and flights. */
+  tumble(angle, pivot = 0.6, lift = 0) { this.body.rotation.x = angle; this.body.position.set(0, pivot - pivot * Math.cos(angle) + lift, -pivot * Math.sin(angle)); }
+}

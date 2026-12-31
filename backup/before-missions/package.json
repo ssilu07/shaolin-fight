@@ -1,0 +1,9 @@
+{
+  "name": "last-bell",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": { "dev": "vite", "phone": "vite --host", "build": "vite build", "preview": "vite preview" },
+  "dependencies": { "@fontsource/alegreya-sans": "^5.0.0", "@fontsource/knewave": "^5.0.0", "three": "^0.180.0" },
+  "devDependencies": { "vite": "^7.0.0" }
+}

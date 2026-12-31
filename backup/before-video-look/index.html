@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2f7a72">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Last Bell</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3c7 0 8 8 9 15l3 6H4l3-6C8 11 9 3 16 3z' fill='%23f4711a'/%3E%3Ccircle cx='16' cy='27' r='3' fill='%237d1626'/%3E%3C/svg%3E">
+</head>
+<body data-state="menu">
+<canvas id="view" aria-label="Game view"></canvas>
+<div id="hurt"></div>
+<div id="loading">Sweeping the courtyard…</div>
+<div id="hud">
+  <div id="vitals"><div id="hp"><i></i></div><div id="chi"><i></i></div></div>
+  <div id="right"><span id="score">0</span><button id="b-pause" aria-label="Pause"><i></i><i></i></button></div>
+  <div id="boss"><span>The Hollow Abbot</span><div><i></i></div></div>
+  <div id="goal" role="status"></div>
+  <div id="banner" role="status"></div>
+  <div id="combo"><b>0</b><span>hits</span></div>
+  <div id="pop"></div>
+  <div id="threats"><i></i><i></i><i></i></div>
+  <div id="mash"><b>Break free</b><span>Tap attack fast</span></div>
+  <div id="tip" role="status"></div>
+  <div id="stick"><b></b></div>
+  <div id="pad"><button data-act="attack">Strike</button><button data-act="kick">Kick</button><button data-act="dodge">Roll</button><button data-act="jump">Jump</button><button data-act="chi">Chi</button></div>
+</div>
+<section id="menu" class="sheet title">
+  <h1>Last Bell</h1>
+  <p>One monk, one staff, and a mountain full of the dead.</p>
+  <nav><button id="b-continue" class="main" hidden>Continue</button><button id="b-start" class="main">New game</button><button id="b-endless">Endless waves</button><button data-settings>Settings</button></nav>
+  <p class="keys"><kbd>WASD</kbd> move <kbd>Click</kbd> or <kbd>J</kbd> strike <kbd>Right click</kbd> or <kbd>K</kbd> kick <kbd>Shift</kbd> roll <kbd>Space</kbd> jump <kbd>E</kbd> chi</p>
+  <p id="m-best"></p>
+</section>
+<section id="pause" class="sheet" hidden><h2>Paused</h2><nav><button id="b-resume" class="main">Resume</button><button id="b-restart">Restart stage</button><button data-settings>Settings</button><button data-home>Main menu</button></nav></section>
+<section id="end" class="sheet" hidden><h2 id="e-title"></h2><p id="e-text"></p>
+  <dl><dt>Score</dt><dd id="e-score"></dd><dt>Dead put down</dt><dd id="e-kills"></dd><dt>Longest combo</dt><dd id="e-combo"></dd><dt>Thrown off</dt><dd id="e-out"></dd><dt>Time</dt><dd id="e-time"></dd></dl>
+  <nav><button id="b-again" class="main"></button><button data-home>Main menu</button></nav></section>
+<section id="settings" class="sheet" hidden><h2>Settings</h2>
+  <div class="row"><span>Graphics</span><div class="seg"><button data-q="0">Low</button><button data-q="1">Medium</button><button data-q="2">High</button></div></div>
+  <label class="row"><span>Effects</span><input type="range" id="s-sfx" min="0" max="1" step="0.05"></label>
+  <label class="row"><span>Music</span><input type="range" id="s-music" min="0" max="1" step="0.05"></label>
+  <label class="row"><span>Camera speed</span><input type="range" id="s-sens" min="0.4" max="2" step="0.1"></label>
+  <nav><button id="s-back" class="main">Done</button></nav></section>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

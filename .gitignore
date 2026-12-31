@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Local tooling / editor
+.claude/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+
+# Large intermediate tool caches (>100MB breaks GitHub push)
+tools/**/_*.npz
+tools/**/_*.exr

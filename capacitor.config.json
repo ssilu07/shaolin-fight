@@ -1,0 +1,6 @@
+{
+  "appId": "com.royals.lastbell",
+  "appName": "Last Bell",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#12292d" }
+}
