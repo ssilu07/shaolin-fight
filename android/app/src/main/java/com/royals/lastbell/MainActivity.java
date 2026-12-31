@@ -3,6 +3,7 @@ package com.royals.lastbell;
 import android.os.Bundle;
 import android.view.WindowManager;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -16,6 +17,23 @@ public class MainActivity extends BridgeActivity {
         EdgeToEdge.enable(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideBars();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                back();
+            }
+        });
+    }
+
+    /** The game takes one step back; from its main menu the app goes to the background, as it was. */
+    private void back() {
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            moveTaskToBack(true);
+            return;
+        }
+        getBridge().getWebView().evaluateJavascript("!!(window.lastBellBack && window.lastBellBack())", done -> {
+            if (!"true".equals(done)) moveTaskToBack(true);
+        });
     }
 
     @Override

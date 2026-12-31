@@ -1,4 +1,5 @@
 import { Lesson } from './lesson.js';
+import { bindPad } from './pad.js';
 import { buzz, tap } from './buzz.js';
 import * as THREE from 'three';
 import '@fontsource/knewave/400.css';
@@ -61,13 +62,13 @@ const ui = {
   bar(t, v = 1) { const b = $('ally'); b.classList.toggle('on', !!t); if (t) { b.firstElementChild.textContent = t; b.style.setProperty('--v', Math.max(0, v)); } },
   scene(on) { document.body.classList.toggle('scene', on); }, caption(t) { const c = $('caption'); c.textContent = t; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); },
   pop(t) { $('pop').textContent = t; popT = show($('pop'), 'on', 1100, popT); },
-  tip(k) { $('tip').textContent = TIPS[k][input.touch ? 1 : 0] || TIPS[k][0]; tipT = show($('tip'), 'on', 7500, tipT); },
+  tip(k) { $('tip').textContent = (TIPS[k][input.touch ? 1 : 0] || TIPS[k][0]).replace('on the left', input.flip ? 'on the right' : 'on the left'); tipT = show($('tip'), 'on', 7500, tipT); },
   /** The training card: which step, what to do, how far along; and on a phone only the buttons met so far. */
   lesson(o) {
     const L = $('lesson'); document.body.classList.toggle('lesson', !!o); L.classList.toggle('on', !!o); $('swipe').className = o && input.touch && (o.id === 'move' || o.id === 'look') && !o.n ? 'on ' + o.id : '';
     for (const b of document.querySelectorAll('[data-act]')) { const k = b.dataset.act; b.classList.toggle('unmet', !!o && !o.known.includes(k)); b.classList.toggle('new', !!o && o.n < o.need && (o.pad === k || (o.id === 'dive' && k === 'attack'))); } if (!o) return;
     const [step, title, text, keys, pips] = L.children; step.textContent = `${o.i + 1} of ${o.of}`; title.textContent = o.title; text.textContent = o.text; keys.innerHTML = ''; pips.innerHTML = '';
-    if (input.touch) keys.textContent = o.touch; else for (const k of o.keys) { const e = document.createElement('kbd'); e.textContent = k; keys.append(e); } for (let i = 0; i < o.need; i++) { const e = document.createElement('i'); if (i < o.n) e.className = 'got'; pips.append(e); }
+    if (input.touch) keys.textContent = input.flip ? o.touch.replace('left thumb', 'RIGHT').replace('right thumb', 'left thumb').replace('RIGHT', 'right thumb') : o.touch; else for (const k of o.keys) { const e = document.createElement('kbd'); e.textContent = k; keys.append(e); } for (let i = 0; i < o.need; i++) { const e = document.createElement('i'); if (i < o.n) e.className = 'got'; pips.append(e); }
   },
   mash(on) { $('mash').classList.toggle('on', on); },
   hit() { const h = $('hurt'); h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); },
@@ -126,6 +127,12 @@ $('b-restart').onclick = () => { audio.suspend(false); if (game.mission?.lesson)
 for (const id of ['b-map', 'b-map2']) $(id).onclick = async () => { const m = game.mission; await home(); map(m && save.stars[m.i]?.[0] && m.i < MISSIONS.length - 1 && !save.stars[m.i + 1]?.[0] ? m.i + 1 : m?.i); };
 for (const b of document.querySelectorAll('[data-home]')) b.onclick = async () => { await home(); screen('menu'); };
 for (const b of document.querySelectorAll('[data-settings]')) b.onclick = () => { back = state; screen('settings'); }; $('s-back').onclick = () => { store(); screen(back); };
+const pad = bindPad(save, store); $('b-layout').onclick = () => screen('layout'); $('l-done').onclick = () => { pad.save(); screen('settings'); };
+/** The phone's own back button: one step back from wherever this is. False from the main menu, where the app itself steps aside. */
+window.lastBellBack = () => {
+  if (busy || $('loading').classList.contains('on')) return true; const go = { play: 'b-pause', pause: 'b-resume', settings: 's-back', layout: 'l-done', map: 'b-back' }[state];
+  if (go) $(go).click(); else if (state === 'end') (game.mission && !game.mission.lesson ? $('b-map2') : document.querySelector('#end [data-home]')).click(); else return false; return true;
+};
 function applySettings() { game.hard = save.hard; buzz.on = !!save.buzz; for (const b of document.querySelectorAll('[data-b]')) b.classList.toggle('sel', +b.dataset.b === save.buzz); for (const b of document.querySelectorAll('[data-h]')) b.classList.toggle('sel', +b.dataset.h === save.hard); audio.vol.sfx = save.sfx; audio.vol.music = save.music; audio.setVolumes(); input.sens = save.sens; const size = [1024, 2048, 2048][save.q], big = [2048, 4096, 4096][save.q]; for (const l of [world.leaves, world.leaves2]) if (l) { l.main = [0.72, 0.85, 1][save.q]; l.shade = [0.12, 0.2, 0.4][save.q]; } for (const [l, n] of [[sun, size], [still, big]]) if (l.shadow.mapSize.x !== n || !l.shadow.map) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; stale = true; } for (const b of document.querySelectorAll('[data-q]')) b.classList.toggle('sel', +b.dataset.q === save.q); resize(); }
 $('r-buzz').hidden = !navigator.vibrate || !matchMedia('(pointer: coarse)').matches; for (const b of document.querySelectorAll('[data-b]')) b.onclick = () => { save.buzz = +b.dataset.b; applySettings(); tap(30); };
 for (const k of ['sfx', 'music', 'sens']) { $('s-' + k).value = save[k]; $('s-' + k).oninput = e => { save[k] = +e.target.value; applySettings(); }; } for (const b of document.querySelectorAll('[data-h]')) b.onclick = () => { save.hard = +b.dataset.h; applySettings(); }; for (const b of document.querySelectorAll('[data-q]')) b.onclick = () => { save.q = +b.dataset.q; applySettings(); sharpen(); };
@@ -142,7 +149,7 @@ let last = 0, held = false, even = 1 / 60, probe = null, settled = false, seen =
 const at = new THREE.Vector3(); function mark() { const m = state === 'play' && game.mission?.mark(game), e = $('mark'); if (!m) { e.style.opacity = 0; return; } at.set(...m); const d = at.distanceTo(game.pl.p); at.y += 1.0; at.project(camera); const back = at.z > 1; let x = back ? -at.x : at.x, y = back ? -1 : at.y; const k = Math.max(Math.abs(x) / 0.88, Math.abs(y) / 0.72, back ? Math.abs(x) / 0.88 : 0), out = k > 1 || back; if (out) { const q = Math.max(k, 0.001); x /= q; y /= q; } e.style.opacity = d < 3 && !out ? 0 : 1; e.style.transform = `translate(${(x * 0.5 + 0.5) * innerWidth}px,${(0.5 - y * 0.5) * innerHeight}px)`; e.firstElementChild.style.transform = `rotate(${out ? Math.atan2(x * innerWidth, y * innerHeight) : Math.PI}rad)`; e.lastElementChild.textContent = Math.round(d) + ' m'; }
 function frame(now) {
   requestAnimationFrame(frame); if (held) { last = now; return; } const raw = Math.max(0.001, (now - last) / 1000); /* a frame that began before the loading ended would run time backwards */ const slip = raw > even * 1.5 || raw < even * 0.6, dt0 = Math.min(0.05, raw); even = Math.max(1 / 125, even + (dt0 - even) * (slip ? 0.06 : 0.25)); const dt = slip ? dt0 : even; if (stale) { stale = false; bake(); } // even steps look smoother than jittery true ones, but a picture that came late must make up its whole step, or the motion limps
-  last = now; if (state === 'pause' || (state === 'settings' && back === 'pause')) { renderer.render(scene, camera); return; }
+  last = now; if (state === 'pause' || ((state === 'settings' || state === 'layout') && back === 'pause')) { renderer.render(scene, camera); return; }
   if (busy) return; if (game.cut && ['attack', 'jump', 'dodge', 'kick'].some(k => input.take(k)) && game.cut.i + game.cut.t > 0.4) game.endCut(); game.update(dt); mark(); renderer.shadowMap.needsUpdate = true; lost(); renderer.render(scene, camera);
   if (state === 'play' && raw < 0.2) pace(raw > 0.022);
 }
