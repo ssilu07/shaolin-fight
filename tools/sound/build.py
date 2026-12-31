@@ -169,6 +169,14 @@ sec = 8.; y = np.zeros(int(sec * SR)); t = T(sec)
 for f, g in ((73.375, 1), (73.625, .7), (110.0, .55), (110.25, .4), (146.75, .35), (146.875, .3), (220, .12)): # whole numbers of turns in 8 s, so it joins up
     y += g * sum(np.sin(2 * np.pi * f * k * t + R.random() * 6) / k ** 1.6 for k in range(1, 7)) * (1 + .25 * np.sin(2 * np.pi * R.integers(1, 4) / sec * t + R.random() * 6))
 loop('drone', y, -26, 16000)
+# ---------- weight, wood on wood, a heart, and the menus (kept last, so that every sound above comes out as it always has) ----------
+fat = lambda x, k: norm(np.tanh(norm(x) * k)) # a small speaker cannot sound 50 Hz, but it can sound what 50 Hz leaves behind
+for j in range(3): u = R.uniform; add('punch', mix((lp(fat(drop(.42, 190 * u(.94, 1.06), 47, .10, .035), 2.6), 900), 1, 0), (nz(.05, 160, 900, .012), .35, 0)), 32000, -14, .06)
+for j in range(3): u = R.uniform; add('clack', mix((nz(.02, 2600, 14000, .0025), .8, 0), (modes(.24, [1180 * u(.96, 1.04), 2050, 3370, 4900, 7100], [.045, .032, .020, .012, .007], [1, .85, .6, .4, .25]), 1, .0003), (drop(.12, 260, 130, .028), .5, 0)), 44100, -15)
+for j, f in enumerate((1174.7, 1568.0)): add('ring', mix((modes(1.5, [f, f * 1.003, f * 2.76, f * 5.4], [.42, .40, .20, .08], [1, .6, .35, .15]), 1, 0), (nz(.02, 3000, 12000, .002), .12, 0)), 32000, -21, .3)
+add('heart', mix((lp(fat(drop(.20, 92, 50, .050, .03), 3), 420), 1, 0), (lp(fat(drop(.18, 110, 62, .036, .03), 3), 480), .62, .19)), 16000, -17, .05)
+for j in range(3): u = R.uniform; add('tick', mix((modes(.07, [900 * u(.97, 1.03), 1880, 3050], [.013, .008, .005], [1, .5, .25]), 1, 0), (nz(.01, 2500, 9000, .0015), .25, 0)), 32000, -23)
+for j in range(3): u = R.uniform; f = 2450 * u(.97, 1.03); add('coin', mix((modes(.5, [f, f * 1.47, f * 2.09, f * 2.56], [.07, .055, .04, .02], [1, .7, .5, .3]), .7, 0), (modes(.5, [f * 1.19, f * 1.75, f * 2.49], [.11, .07, .04], [1, .6, .4]), 1, .062)), 44100, -21, .1)
 # ---------- pack ----------
 if __name__ == '__main__':
     d = (sys.argv[1] if len(sys.argv) > 1 else H + '/../../public/snd') + '/'; os.makedirs(d, exist_ok=True); head = {}; blob = []; at = 0

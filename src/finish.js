@@ -1,6 +1,7 @@
 // The last one standing: one great blow, seen slowly and from the side.
 import { clamp, lerp } from './art.js';
 import { lensHits } from './places.js';
+import { play } from './audio.js';
 
 const KINDS = { walker: 1, leaper: 1, brute: 1, shield: 1, archer: 1 }, OPEN = { walk: 1, wind: 1, claw: 1, stun: 1, hurt: 1, aim: 1, reach: 1 }, BLOWS = { attack: ['lift', 'crown', 's4', 's3'], kick: ['pole', 'spin'] };
 
@@ -20,7 +21,7 @@ export function watch(g, f, dist, hold = 1.25) {
 /** Real time, once a frame, before anything moves. */
 export function tend(g, real) {
   const s = g.shot; if (!s) return; s.t += real; const P = g.pl;
-  if (g.fin) { if (s.hit || P.t > P.move.hit - 0.17) g.slow = Math.max(g.slow, 0.05); if (!s.hit && P.did) { s.hit = true; s.t = 0; if (!s.f.alive) { g.stop = 0.13; g.shake(0.5); g.score += 150; g.ui.pop('Final blow'); g.ui.count('final'); g.ui.hud(g); } else s.t = 9; } if (g.ended || (s.hit ? s.t > s.hold : s.t > 2.4) || (P.state !== 'attack' && P.state !== 'kick' && !s.hit)) { g.fin = null; s.over = true; P.inv = Math.min(P.inv, 0.4); } }
+  if (g.fin) { if (s.hit || P.t > P.move.hit - 0.17) g.slow = Math.max(g.slow, 0.05); if (!s.hit && P.did) { s.hit = true; s.t = 0; if (!s.f.alive) { g.stop = 0.13; play('final'); g.shake(0.5); g.score += 150; g.ui.pop('Final blow'); g.ui.count('final'); g.ui.hud(g); } else s.t = 9; } if (g.ended || (s.hit ? s.t > s.hold : s.t > 2.4) || (P.state !== 'attack' && P.state !== 'kick' && !s.hit)) { g.fin = null; s.over = true; P.inv = Math.min(P.inv, 0.4); } }
   else if (s.t > s.hold) s.over = true;
   s.k = clamp(s.k + (s.over ? -real / 0.55 : real / 0.32), 0, 1); if (s.over && !s.k) g.shot = null;
 }

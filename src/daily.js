@@ -19,8 +19,8 @@ const coins = n => { const e = make('span', 'coins', n.toLocaleString('en')); e.
 
 export class Daily {
   /** save: the player's own record; say(text): a line on the screen during play; changed(): new strength. */
-  constructor(save, store, { say, changed, chime }) {
-    Object.assign(this, { save, store, say, changed, chime }); save.coins = Math.max(0, Math.floor(save.coins) || 0); save.up = { hp: 0, dmg: 0, chi: 0, block: 0, thrown: 0, ...save.up }; save.gift = { n: 0, on: '', ...save.gift }; for (const u of UPS) save.up[u.id] = Math.min(PRICE.length, Math.max(0, Math.floor(save.up[u.id]) || 0));
+  constructor(save, store, { say, changed, chime, clink }) {
+    Object.assign(this, { save, store, say, changed, chime, clink }); save.coins = Math.max(0, Math.floor(save.coins) || 0); save.up = { hp: 0, dmg: 0, chi: 0, block: 0, thrown: 0, ...save.up }; save.gift = { n: 0, on: '', ...save.gift }; for (const u of UPS) save.up[u.id] = Math.min(PRICE.length, Math.max(0, Math.floor(save.up[u.id]) || 0));
     const d = save.day; if (!/^\d{4}-\d\d-\d\d$/.test(d?.key)) save.day = null; else save.day = { key: d.key, had: { ...d.had }, paid: Array.isArray(d.paid) ? d.paid : [0, 0, 0], bonus: d.bonus || 0, again: Math.max(0, +d.again || 0) }; this.roll(); // a damaged record must not keep the game from starting
   }
   /** Today's tasks. They follow from the date, so nothing need be fetched. */
@@ -51,7 +51,7 @@ export class Daily {
   }
   get strength() { const u = this.save.up; return { hp: u.hp * 10, dmg: 1 + u.dmg * 0.05, chi: 1 + u.chi * 0.1, block: u.block * 0.02, thrown: 1 + u.thrown * 0.15 }; }
 
-  take(n) { this.save.coins += n; this.store(); this.chime(); this.today(); }
+  take(n) { this.save.coins += n; this.store(); this.clink(); this.today(); }
   today() {
     this.roll(); const s = this.save, d = s.day, ready = this.giftReady, at = ready ? s.gift.n % 7 : (s.gift.n + 6) % 7, week = $('t-week'), list = $('t-list'); this.purse(); week.innerHTML = list.innerHTML = '';
     GIFT.forEach((n, i) => { const li = make('li', i < at || (i === at && !ready) ? 'had' : i === at ? 'now' : ''); li.append(make('small', '', `Day ${i + 1}`), coins(n)); week.append(li); });

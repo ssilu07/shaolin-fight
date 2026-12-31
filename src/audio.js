@@ -8,10 +8,10 @@ const rnd = (a, b) => a + Math.random() * (b - a), now = () => D.at ?? D.ctx.cur
 // ---------- the desk ----------
 function desk(ctx) {
   const g = v => { const n = ctx.createGain(); n.gain.value = v; return n; }, squash = (threshold, knee, ratio, attack, release) => { const c = ctx.createDynamicsCompressor(); for (const [k, v] of Object.entries({ threshold, knee, ratio, attack, release })) c[k].value = v; return c; };
-  const d = { ctx, sfx: g(0), music: g(0), duck: g(1), amb: g(1), room: ctx.createConvolver(), wet: g(1), sum: g(0.9), beds: {} };
+  const d = { ctx, sfx: g(0), music: g(0), duck: g(1), amb: g(0), room: ctx.createConvolver(), wet: g(1), sum: g(0.9), beds: {}, veil: ctx.createBiquadFilter() }; d.veil.type = 'lowpass'; d.veil.Q.value = 0.5; d.veil.frequency.value = 18000; // music and weather pass through a veil that closes when time slows or he is near his end; blows never do
   const glue = squash(-16, 14, 2.2, 0.012, 0.22), limit = squash(-5, 2, 20, 0.002, 0.09), trim = g(0.72), top = ctx.createWaveShaper(), n = 2049, c = new Float32Array(n);
   for (let i = 0; i < n; i++) { const x = (i / (n - 1) * 2 - 1) * 2, a = Math.abs(x); c[i] = Math.sign(x) * (a < 0.75 ? a : 0.75 + 0.2 * Math.tanh((a - 0.75) / 0.2)); } top.curve = c; // straight up to 0.75, then it bends and never passes 0.95
-  d.sfx.connect(d.sum); d.amb.connect(d.sfx); d.room.connect(d.wet).connect(d.sfx); d.music.connect(d.duck).connect(d.sum); d.sum.connect(glue).connect(limit).connect(trim); const half = g(0.5); trim.connect(half).connect(top).connect(ctx.destination); return d;
+  d.sfx.connect(d.sum); d.amb.connect(d.veil); d.room.connect(d.wet).connect(d.sfx); d.veil.connect(d.sum); d.music.connect(d.duck).connect(d.veil); d.sum.connect(glue).connect(limit).connect(trim); const half = g(0.5); trim.connect(half).connect(top).connect(ctx.destination); return d;
 }
 /** The room everything stands in: seconds of tail, how dark it is, how much of it. */
 const ROOMS = { village: [0.55, 0.30, 0.30], forest: [0.8, 0.18, 0.34], temple: [1.15, 0.36, 0.36], river: [0.7, 0.26, 0.30], cave: [1.9, 0.30, 0.55], snow: [0.5, 0.16, 0.22], desert: [0.5, 0.2, 0.2], harbour: [0.7, 0.26, 0.28], market: [0.75, 0.34, 0.34], forge: [1.5, 0.28, 0.46], sky: [1.3, 0.3, 0.36] };
@@ -25,12 +25,15 @@ export function unlock() {
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
   D = desk(new AC({ latencyHint: 'interactive' })); room(); setVolumes(); next = D.ctx.currentTime + 0.1; timer = setInterval(tick, 60); loadBank().then(beds);
 }
-export function setVolumes() { if (!D) return; const t = now(); D.sfx.gain.setTargetAtTime(vol.sfx * 1.25, t, 0.03); D.music.gain.setTargetAtTime(vol.music * 1.1, t, 0.03); }
+export function setVolumes() { if (!D) return; const t = now(); D.sfx.gain.setTargetAtTime(vol.sfx * 1.25, t, 0.03); D.amb.gain.setTargetAtTime(vol.sfx * 1.25, t, 0.03); D.music.gain.setTargetAtTime(vol.music * 1.1, t, 0.03); }
+let dim = 0;
+/** 0: the world as it is. 1: heard through a wall. */
+export function veil(v) { if (!D || Math.abs(v - dim) < 0.04 && (v || !dim)) return; dim = v; D.veil.frequency.setTargetAtTime(18000 * Math.pow(0.036, v), now(), v ? 0.05 : 0.25); }
 export function setIntensity(v) { if ((v > 0) !== (intensity > 0)) { step = 0; bar = 0; } intensity = v; }
 export function suspend(on) { if (D) on ? D.ctx.suspend() : D.ctx.resume(); }
 
 // ---------- the bank ----------
-const raw = fetch(import.meta.env.BASE_URL + 'snd/bank.bin?v=2').then(r => { if (!r.ok) throw Error('bank'); return r.arrayBuffer(); }).catch(() => null); let bank = null, tuned = {};
+const raw = fetch(import.meta.env.BASE_URL + 'snd/bank.bin?v=3').then(r => { if (!r.ok) throw Error('bank'); return r.arrayBuffer(); }).catch(() => null); let bank = null, tuned = {};
 /** A clay jar breaking: one dull knock, a spray of cracks, then pieces ticking on the ground. */
 function pot(take) {
   const sr = 32000, n = Math.floor(sr * 0.8), b = new AudioBuffer({ length: n, sampleRate: sr }), d = b.getChannelData(0), ring = (at, amp, f, fall) => { const s = Math.floor(at * sr), p = Math.random() * 6; for (let i = s; i < n; i++) { const t = (i - s) / sr, e = Math.exp(-t * fall); if (e < 0.002) break; d[i] += amp * e * Math.sin(6.283 * f * t + p) * Math.min(1, t * 3000); } };
@@ -47,6 +50,7 @@ const HOW = {
   kiai: [0.95, 0.03, 1, 1.1, 0.5, 'monk'], kiaiBig: [1.1, 0.025, 1, 0.8, 0.7, 'monk'], pain: [0.9, 0.04, 1, 0.3, 0.4, 'monk'], strain: [0.7, 0.03, 1, 0.95, 0.3, 'monk'], fallen: [1.05, 0.02, 1, 1, 0.9, 'monk'],
   groan: [0.62, 0.09, 2, 0.7, 0.8], shriek: [0.7, 0.06, 2, 0.9, 0.8], gasp: [0.55, 0.08, 2, 0.12, 0.5], die: [0.62, 0.08, 2, 0.22, 0.8], roar: [1.1, 0.03, 1, 0.9, 0.9, 'boss'], snarl: [0.85, 0.05, 1, 0.5, 0.7, 'boss'],
   hit: [1, 0.05, 3, 0.035, 0.35], heavy: [1.05, 0.04, 2, 0.06, 0.55], kick: [1, 0.05, 2, 0.05, 0.4], thud: [0.8, 0.08, 2, 0.11, 0.4], swing: [0.8, 0.07, 2, 0.06, 0.2], sweep: [0.9, 0.05, 2, 0.08, 0.25], twirl: [0.75, 0.04, 1, 0.4, 0.2], cloth: [0.7, 0.08, 2, 0.08, 0.15],
+  punch: [0.9, 0.05, 2, 0.07, 0.12], clack: [0.85, 0.05, 2, 0.06, 0.45], ring: [0.6, 0, 6, 0.03, 0.7], heart: [1, 0.01, 1, 0.3, 0.05], tick: [0.6, 0.03, 2, 0.03, 0.05], coin: [0.6, 0.02, 4, 0.05, 0.2],
   clay: [0.8, 0.09, 3, 0.04, 0.35], wood: [0.95, 0.06, 2, 0.1, 0.5], splash: [0.9, 0.06, 2, 0.12, 0.5], stone: [1, 0.05, 2, 0.12, 0.6], gong: [1.15, 0, 1, 0.8, 0.9], stepDirt: [0.75, 0.08, 2, 0.12, 0.15], stepStone: [0.7, 0.08, 2, 0.12, 0.35], stepWood: [0.75, 0.07, 2, 0.12, 0.3],
 };
 let busy = {}, lastAt = {}, lastN = {}, throat = {}, crowd = [];
@@ -62,7 +66,7 @@ function sample(name, o = {}) {
   if (o.duck) { const m = D.duck.gain; m.cancelScheduledValues(t); m.setTargetAtTime(1 - o.duck, t, 0.04); m.setTargetAtTime(1, t + 0.5, 0.5); }
 }
 const extra = { // sounds built of several
-  slam: o => sample('stone', o), gate: o => { sample('stone', o); sample('wood', o); }, dodge: o => { sample('cloth', { gain: 1.5, ...o }); sample('swing', { gain: 0.55, rate: 0.72, ...o }); }, jump: o => sample('cloth', { gain: 1.4, ...o }), hurt: o => { sample('kick', { gain: 0.85, ...o }); sample('pain', { delay: 0.05, ...o }); },
+  slam: o => { sample('stone', o); sample('punch', o); }, parry: () => { sample('clack', { rate: 1.05, duck: 0.35 }); sample('ring', { take: 0, gain: 0.8 }); sample('punch', { gain: 0.6, rate: 1.3 }); }, final: () => { sample('punch', { gain: 1.25, rate: 0.8, duck: 0.6 }); sample('clack', { rate: 0.8 }); }, star: o => sample('ring', { take: 0, ...o }), paid: () => [0, 1, 2, 3].forEach(i => sample('coin', { delay: i * 0.075, rate: 1 + i * 0.05, gain: 0.75 + i * 0.08 })), gate: o => { sample('stone', o); sample('wood', o); }, dodge: o => { sample('cloth', { gain: 1.5, ...o }); sample('swing', { gain: 0.55, rate: 0.72, ...o }); }, jump: o => sample('cloth', { gain: 1.4, ...o }), hurt: o => { sample('kick', { gain: 0.85, ...o }); sample('punch', { gain: 0.8, ...o }); sample('pain', { delay: 0.05, ...o }); },
   chi: () => { [146.8, 220, 293.7, 440, 587.3].forEach((f, i) => string(now() + i * 0.045, f, 0.9, D.sfx)); sample('gong', { rate: 1.5, gain: 0.45 }); sample('kiaiBig', { take: 0, duck: 0.5 }); },
   good: () => [293.7, 440, 587.3].forEach((f, i) => string(now() + i * 0.11, f, 1.1, D.sfx)),
 };
