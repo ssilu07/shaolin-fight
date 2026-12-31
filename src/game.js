@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { Rig, dress, M, D, N, CLIP, play as clip, gait, stepLength, track, mix, nudge } from './fighter.js';
 import { TOP, BELL, LOG } from './world.js';
+import { tap } from './buzz.js';
+import { Fires } from './fire.js';
 import { Walls } from './walls.js';
 import { Tracks } from './tracks.js';
 import { here, ground, confine, camHits, solids } from './places.js';
@@ -47,7 +49,7 @@ const NAMES = { boss: 'The Hollow Abbot', butcher: 'The Butcher', ninja: 'The Ma
 class Foe {
   constructor(seed, body = 'dead', boss = false) { this.rig = new Rig(body, seed); this.p = V(); this.v = V(); this.boss = boss; this.alive = false; this.rig.root.visible = false; }
   spawn(kind, x, y, z, yaw) {
-    const k = KIND[kind]; Object.assign(this, { kind, hp: k.hp, max: k.hp, speed: k.speed * rnd(0.88, 1.14), dmg: k.dmg, scale: k.scale || rnd(0.94, 1.04), alive: true, used: true, yaw, phase: rnd(0, 1), cool: rnd(0.4, 1.4), flash: 0, warn: 0, angle: 0, slope: 0, stunT: 0, flip: Math.random() < 0.5, prone: Math.random() < 0.4, blow: 'swipe', gate: false, gets: 1, grabCool: rnd(3, 9), orbit: rnd(-1, 1), summoned: false, bowl: false, aim: null, mad: 0, lit: false, lying: false, wall: null, ash: 0, route: null, vanish: rnd(3, 5), sneaky: false, second: false, hid: false, run: false, follow: null, safe: 0, took: 0, spin: 0, tuck: 0, away: 1, missed: false, chain: null, ended: false });
+    const k = KIND[kind]; Object.assign(this, { kind, hp: k.hp, max: k.hp, speed: k.speed * rnd(0.88, 1.14), dmg: k.dmg, scale: k.scale || rnd(0.94, 1.04), alive: true, used: true, yaw, phase: rnd(0, 1), cool: rnd(0.4, 1.4), flash: 0, warn: 0, angle: 0, slope: 0, stunT: 0, flip: Math.random() < 0.5, prone: Math.random() < 0.4, blow: 'swipe', gate: false, gets: 1, grabCool: rnd(3, 9), orbit: rnd(-1, 1), summoned: false, bowl: false, aim: null, mad: 0, lit: false, lying: false, wall: null, ash: 0, burn: 0, route: null, vanish: rnd(3, 5), sneaky: false, second: false, hid: false, run: false, follow: null, safe: 0, took: 0, spin: 0, tuck: 0, away: 1, missed: false, chain: null, ended: false });
     this.p.set(x, y, z); this.v.set(0, 0, 0); this.rig.root.visible = true; this.rig.ash(0); this.rig.root.scale.setScalar(this.scale); this.go('walk');
   }
   go(s, blend = 0.12) { this.state = s; this.t = 0; this.did = false; this.rig.blend(blend); }
@@ -56,7 +58,7 @@ class Foe {
 export class Game {
   constructor(scene, camera, world, fx, light, ui) {
     Object.assign(this, { scene, camera, world, fx, light, ui }); this.rig = new Rig('monk'); scene.add(this.rig.root);
-    this.tracks = new Tracks(scene); this.moves = MOVES; this.foes = []; for (let i = 0; i < 13; i++) { const f = new Foe(i); scene.add(f.rig.root); this.foes.push(f); } this.cast = {}; this.boss = null; this.perk = PLAIN; this.hard = 1; this.knives = []; this.bring('boss');
+    this.tracks = new Tracks(scene); this.blaze = new Fires(24, 0); this.blaze.group.visible = false; scene.add(this.blaze.group); this.moves = MOVES; this.foes = []; for (let i = 0; i < 13; i++) { const f = new Foe(i); scene.add(f.rig.root); this.foes.push(f); } this.cast = {}; this.boss = null; this.perk = PLAIN; this.hard = 1; this.knives = []; this.bring('boss');
     this.pl = { p: V(0, 0, 3), v: V(), yaw: Math.PI }; this.cam = { yaw: Math.PI, pitch: 0.2, dist: 5, pos: V(0, 2, 8), look: V(0, 1.3, 0), shake: 0, idle: 9 }; this.mode = 'title'; this.time = 0; this.slow = 0; this.stop = 0; this.reset('title');
   }
   /** Make sure a leading figure exists; bodies are only built when a mission first needs them. */
@@ -105,7 +107,7 @@ export class Game {
   drop() { this.lose(); this.why = 'The gorge keeps what it takes.'; this.gone = true; this.rig.root.visible = false; this.slow = 0; }
 
   // ---------- hits ----------
-  shake(a) { this.cam.shake = Math.max(this.cam.shake, a); }
+  shake(a) { if (a > 0.1 && a !== 0.12) tap(6 + a * 75); this.cam.shake = Math.max(this.cam.shake, a); }
   strike(f, dmg, dx, dz, kb, o = {}) {
     if (!f.alive || HIDDEN[f.state] || f.state === 'dive') return false; if (this.mission?.strike?.(this, f, o) === false) return false; if (f.kind === 'master' && guarded(this, f, o)) return true; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; const P = this.pl, down = f.state === 'down' || f.state === 'rise';
     dmg *= this.mode === 'mission' ? this.perk.dmg : 1; if (f.lit) dmg *= 1.8; f.mad = 5; if (f.boss) dmg *= f.stunT > 0 ? 2 : f.kind === 'butcher' ? 0.4 : 0.55; else if (down) dmg *= 1.6; f.hp -= dmg; f.flash = 1; f.warn = 0;
@@ -171,7 +173,7 @@ export class Game {
     for (const k of this.knives) if (!k.done && Math.hypot(k.p.x - P.p.x, k.p.z - P.p.z) < m.range) { k.v.set(fx * 12, 3, fz * 12); k.done = true; n++; play('wood'); this.fx.hit(k.p.x, k.p.y, k.p.z); }
     n += this.mission?.contact?.(this, m, fx, fz) || 0; if (this.mode === 'mission' && this.perk.echo && P.chain === 4 && !m.kick && m.up !== 5.2 && !m.back) this.echo(fx, fz);
     if (m.slam) { const x = P.p.x + fx * 1.7, z = P.p.z + fz * 1.7; this.fx.ring(x, ground(x, z, G).y, z, 2.3, 0.4); this.fx.dust(x, G.y, z, 9); play('slam'); this.shake(0.28); }
-    if (n) { this.stop = Math.max(this.stop, m.fling ? 0.055 : 0.03); this.shake(m.fling ? 0.24 : 0.1); if (n >= 3) this.ui.pop(n + ' at once'); this.ui.hud(this); }
+    if (n) { tap(m.fling ? 22 : 13); this.stop = Math.max(this.stop, m.fling ? 0.055 : 0.03); this.shake(m.fling ? 0.24 : 0.1); if (n >= 3) this.ui.pop(n + ' at once'); this.ui.hud(this); }
   }
   /** The fourth blow runs on through the ground. */
   echo(fx, fz) { const P = this.pl.p; play('slam'); this.shake(0.3); for (let i = 1; i <= 4; i++) { const x = P.x + fx * i * 1.7, z = P.z + fz * i * 1.7, y = ground(x, z, G).y; if (Math.abs(y - P.y) > 2) break; this.fx.ring(x, y, z, 1.2, 0.3 + i * 0.07, '#ffd58a'); this.fx.dust(x, y, z, 5, 0.9); } for (const f of this.foes) { if (!f.alive || Math.abs(f.p.y - P.y) > 2) continue; const dx = f.p.x - P.x, dz = f.p.z - P.z, a = dx * fx + dz * fz; if (a > 2.4 && a < 7.6 && Math.abs(dx * fz - dz * fx) < 1.1) this.strike(f, 16, fx, fz, 6, { fling: true, up: 4.4 }); } }
@@ -230,7 +232,7 @@ export class Game {
     else P.p.y = lerp(P.p.y, y, Math.min(1, dt * 18));
     const R = this.rig, lie = P.state === 'dead' ? clamp(P.t - 0.3, 0, 0.6) / 0.6 : 0; R.root.position.copy(P.p); R.turn.rotation.y = P.yaw + P.spin; R.tilt.rotation.x = lie * (G.kind === 'stairs' ? SLOPE : 0);
     R.tumble(P.state === 'dodge' ? P.roll : 0, 0.52); const cs = Math.cos(P.yaw), sn = Math.sin(P.yaw); R.cloth(P.v.x * cs - P.v.z * sn, P.v.x * sn + P.v.z * cs, dt); R.set(pose, dt);
-    R.root.updateMatrixWorld(true); this.tip ||= V(); this.mid ||= V(); R.staff.localToWorld(this.tip.set(0, 0, 1.03)); R.staff.localToWorld(this.mid.set(0, 0, 0.1)); this.fx.uT.value.set(P.state === 'chi' ? '#ffc14d' : '#fff3d8'); this.fx.staff(trail, this.mid, this.tip, dt);
+    R.root.updateMatrixWorld(true); this.tip ||= V(); this.mid ||= V(); R.staff.localToWorld(this.tip.set(0, 0, 1.03)); R.staff.localToWorld(this.mid.set(0, 0, 0.1)); this.fx.uT.value.set(P.state === 'chi' ? '#ffc14d' : '#fff3d8'); this.fx.staff(trail, this.mid, this.tip, dt); this.scrape(trail, dt);
   }
 
   // 23.2-24.9 s: the abbot drives him back against the bell, staff between them
@@ -308,7 +310,28 @@ export class Game {
     // the recordings carry the body down; here it only follows the slope and rolls on stairs
     pose ||= D.idle; const flat = f.state === 'down' || f.state === 'dead',  st = flat && ground(f.p.x, f.p.z, G).kind === 'stairs'; f.slope = lerp(f.slope, st ? SLOPE : 0, Math.min(1, dt * 10));
     if (f.kind === 'master' && !f.alive) { for (const [i, v] of [0.75, 0.035, 0.5, 0.45, 0.01, 0.9].entries()) pose[47 + i] = v; } R.root.position.copy(f.p); R.tilt.rotation.x = f.slope; R.turn.rotation.y = f.yaw + (f.state === 'fly' ? f.spinV * f.t : f.spin); const ro = flat ? f.roll || 0 : 0; if (f.state === 'fly' && f.trip) { const k = clamp(f.t / Math.max(0.3, f.air), 0, 1); R.tumble(-0.55 * Math.sin(k * Math.PI), 0.9); } else if (R.body.rotation.x) R.tumble(0); R.body.rotation.z = ro; if (!(f.state === 'fly' && f.trip)) R.body.position.set(0.17 * Math.sin(ro), 0.17 * (1 - Math.cos(ro)), 0); if (f.tuck) R.tumble(f.tuck, 0.52); if (f.kind === 'master') { const c = Math.cos(f.yaw), n = Math.sin(f.yaw); R.cloth(f.v.x * c - f.v.z * n, f.v.x * n + f.v.z * c, dt); } R.shiver = f.state === 'stun' ? 0.03 : f.warn > 0 ? 0.045 : 0; R.set(pose, dt);
-    if (f.flash > 0.02) R.glow(f.flash * 0.035, f.flash * 0.028, f.flash * 0.02); else if (f.warn > 0) { const k = 0.16 + Math.sin(f.t * 32) * 0.1; R.glow(k * 0.17, k * 0.014, 0); } else if (f.stunT > 0) R.glow(0.12, 0.1, 0.02); else R.glow(0, 0, 0);
+    if (f.burn > 0) { const k = Math.min(1, f.burn) * (0.8 + 0.2 * Math.sin(f.t * 31 + f.phase * 9)); R.glow(0.30 * k, 0.085 * k, 0.012 * k); } else if (f.flash > 0.02) R.glow(f.flash * 0.035, f.flash * 0.028, f.flash * 0.02); else if (f.warn > 0) { const k = 0.16 + Math.sin(f.t * 32) * 0.1; R.glow(k * 0.17, k * 0.014, 0); } else if (f.stunT > 0) R.glow(0.12, 0.1, 0.02); else R.glow(0, 0, 0);
+  }
+  /** Where the swinging staff runs through a wall it strikes sparks or splinters, and leaves a score behind it. */
+  scrape(on, dt) {
+    const P = this.pl, T = this.tip, L = this.scar ||= { at: V(), to: V(), n: V(), v: V(), was: V(), on: false, move: null }; L.v.subVectors(T, L.was).divideScalar(Math.max(dt, 0.004)); L.was.copy(T); if (!on || dt <= 0) { L.on = false; return; }
+    const dx = T.x - P.p.x, dz = T.z - P.p.z, l = Math.hypot(dx, dz); if (l < 0.5) { L.on = false; return; } const w = this.walls(), d = w.cast(P.p.x, T.y, P.p.z, dx / l, dz / l, l); if (d === null || d < 0.3) { L.on = false; return; }
+    const first = L.move !== P.move || P.t < L.t; L.to.set(P.p.x + dx / l * d, T.y, P.p.z + dz / l * d); L.n.copy(w.n).normalize(); if (L.v.length() > 24) L.v.setLength(24);
+    if (first) { L.move = P.move; this.say(w.stone ? 'stone' : 'wood', L.to, { gain: w.stone ? 0.55 : 0.6, rate: w.stone ? rnd(1.5, 1.8) : rnd(1.1, 1.3) }); this.shake(0.12); tap(12); } L.t = P.t;
+    if (first || Math.random() < dt * 45) w.stone ? this.fx.sparks(L.to, L.n, L.v, first ? 12 : 5) : this.fx.chips(L.to, L.n, first ? 9 : 3);
+    if (!L.on) { L.on = true; L.at.copy(L.to); } else { const q = L.at.distanceTo(L.to); if (q > 0.9) L.at.copy(L.to); else if (q > 0.16) { this.tracks.score(L.at, L.to, L.n, w.stone); L.at.copy(L.to); } }
+  }
+  /** The dead burn well. Thrown through a flame one catches, and carries it until it falls or he does. */
+  fire(dt) {
+    const F = this.world.fires?.spots, L = []; for (const f of this.foes) {
+      if (!f.used || f.boss || f.star) continue;
+      if (F && !(f.burn > 0) && f.state === 'fly') for (const s of F) if (!s.cold && Math.hypot(s.x - f.p.x, s.z - f.p.z) < (s.small ? 0.95 : 0.5 + s.s * 0.4) && s.y - f.p.y > -0.6 && s.y - f.p.y < 2.2) { f.burn = 5; f.sear = 0; this.say('gasp', f.p, { rate: 1.2 }); this.ui.pop('Set alight'); this.score += 50; tap(25); for (let i = 0; i < 14; i++) this.fx.flame(f.p.x + rnd(-0.3, 0.3), f.p.y + rnd(0.3, 1.5), f.p.z + rnd(-0.3, 0.3), 1.6); break; }
+      if (!(f.burn > 0)) continue; f.burn -= dt; if (f.ash > 0) f.burn = Math.min(f.burn, 1.1 - f.ash * 1.3); const k = clamp(f.burn, 0, 1);
+      if (L.length < 24) for (const [b, s] of [[2, 0.95], [0, 0.7], [16, 0.5], [20, 0.5], [7, 0.45], [12, 0.45]]) { f.rig.bones[b].getWorldPosition(AT); L.push({ x: AT.x, y: AT.y - 0.12, z: AT.z, s: s * (0.15 + 0.85 * k), small: true, smoke: b === 2 ? 1 : 0 }); }
+      if (Math.random() < dt * 14) { const b = f.rig.bones[Math.random() * 23 | 0].getWorldPosition(AT); this.fx.flame(b.x + rnd(-0.07, 0.07), b.y, b.z + rnd(-0.07, 0.07), 0.6 + 0.7 * k); }
+      if (f.alive) { f.hp -= 9 * dt; if (f.hp <= 0) { if (this.mission?.fell?.(this, f)) { f.hp = 1; f.burn = 0; } else this.kill(f, Math.sin(f.yaw + 3.1), Math.cos(f.yaw + 3.1), 1.2, { up: 1.6, burnt: true }); } } else if (f.state === 'dead' && !f.ash && f.t > 0.8) f.ash = 0.001; // burnt through
+    }
+    if (L.length || this.blaze.group.visible) { this.blaze.set(L); this.blaze.group.visible = L.length > 0; this.blaze.update(dt, this.pl.p); }
   }
   /** The upright faces of this place; sorted once, while the loading card is up. */
   walls() { const W = this.world; return W.walls ||= new Walls(UPRIGHT[here.name] ? W.group.children.filter(m => m.isMesh && !m.material.transparent) : W.still || []); }
@@ -376,7 +399,7 @@ export class Game {
     this.clock = (this.clock || 0) + real; let dt = real; if (this.slow > 0) { this.slow -= real; dt *= 0.32; } if (this.stop > 0) { this.stop -= real; dt *= 0.04; }
     if (this.cut && (this.cut.t += real) > this.cut.shots[this.cut.i].sec) { this.cut.t = 0; if (++this.cut.i >= this.cut.shots.length) this.endCut(); else this.ui.caption(this.cut.shots[this.cut.i].say); }
     if (!this.cut) this.flow(dt); else this.mission?.idle?.(this, dt); this.busy = 0; for (const f of this.foes) if (f.alive && ['wind', 'claw', 'reach', 'hold', 'crouch', 'pounce'].includes(f.state)) this.busy++;
-    this.player(dt); for (const f of this.foes) if (f.used) this.foe(f, dt); this.corpses(dt); if (this.knives.length) this.fling(dt); this.logHits(); if (this.world.update(dt, this.camera.position) === 'gong') this.gong(); this.world.props?.update(dt, this); this.tracks.update(dt, this); this.fx.update(dt); this.camera_(real);
+    this.player(dt); for (const f of this.foes) if (f.used) this.foe(f, dt); this.corpses(dt); this.fire(dt); if (this.knives.length) this.fling(dt); this.logHits(); if (this.world.update(dt, this.camera.position) === 'gong') this.gong(); this.world.props?.update(dt, this); this.tracks.update(dt, this); this.fx.update(dt); this.camera_(real);
     let n = 0; if (this.mode !== 'title') for (const f of this.foes) if (n < 3 && f.alive && f.warn > 0 && !this.cut) { const a = wrap(this.cam.yaw - Math.atan2(f.p.x - this.pl.p.x, f.p.z - this.pl.p.z)); if (Math.abs(a) > 0.75) this.ui.threat(n++, a); } while (n < 3) this.ui.threat(n++, null);
     if (this.boss) this.ui.bossHp(this.boss.hp / this.boss.max); const p = this.pl.p, L = this.light, s = 17 / L.shadow.mapSize.x, B = this.sunAxes ||= [V(13, 0, 15).normalize(), V(-15, 24, 13).cross(V(13, 0, 15)).normalize()], T = L.target.position.copy(p); T.y += 0.8; for (const a of B) { const d = T.dot(a); T.addScaledVector(a, Math.round(d / s) * s - d); } L.position.copy(T).add(this.sun ||= V(-15, 24, 13)); L.target.updateMatrixWorld(); // moves in whole shadow texels, so edges never crawl
   }

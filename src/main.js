@@ -1,3 +1,4 @@
+import { buzz, tap } from './buzz.js';
 import * as THREE from 'three';
 import '@fontsource/knewave/400.css';
 import '@fontsource/alegreya-sans/500.css';
@@ -17,7 +18,7 @@ import * as audio from './audio.js';
 
 const $ = id => document.getElementById(id), KEY = 'last-bell';
 const phone = matchMedia('(pointer: coarse)').matches; if (phone) { input.touch = true; document.body.classList.add('touch'); }
-const save = Object.assign({ q: 1, hard: 1, sfx: 0.8, music: 0.5, sens: 1, best: 0, wave: 0, tips: {}, stars: {}, v: 2 }, (() => { try { const o = JSON.parse(localStorage.getItem(KEY)) || {}; if (o.v !== 2) { delete o.q; o.v = 2; } return o; } catch { return {}; } })());
+const save = Object.assign({ q: 1, hard: 1, sfx: 0.8, music: 0.5, sens: 1, buzz: 1, best: 0, wave: 0, tips: {}, stars: {}, v: 2 }, (() => { try { const o = JSON.parse(localStorage.getItem(KEY)) || {}; if (o.v !== 2) { delete o.q; o.v = 2; } return o; } catch { return {}; } })());
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
@@ -110,7 +111,8 @@ $('b-restart').onclick = () => { audio.suspend(false); if (game.mission) play(ga
 for (const id of ['b-map', 'b-map2']) $(id).onclick = async () => { const m = game.mission; await home(); map(m && save.stars[m.i]?.[0] && m.i < MISSIONS.length - 1 && !save.stars[m.i + 1]?.[0] ? m.i + 1 : m?.i); };
 for (const b of document.querySelectorAll('[data-home]')) b.onclick = async () => { await home(); screen('menu'); };
 for (const b of document.querySelectorAll('[data-settings]')) b.onclick = () => { back = state; screen('settings'); }; $('s-back').onclick = () => { store(); screen(back); };
-function applySettings() { game.hard = save.hard; for (const b of document.querySelectorAll('[data-h]')) b.classList.toggle('sel', +b.dataset.h === save.hard); audio.vol.sfx = save.sfx; audio.vol.music = save.music; audio.setVolumes(); input.sens = save.sens; const size = [1024, 2048, 2048][save.q], big = [2048, 4096, 4096][save.q]; for (const l of [world.leaves, world.leaves2]) if (l) { l.main = [0.72, 0.85, 1][save.q]; l.shade = [0.12, 0.2, 0.4][save.q]; } for (const [l, n] of [[sun, size], [still, big]]) if (l.shadow.mapSize.x !== n || !l.shadow.map) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; stale = true; } for (const b of document.querySelectorAll('[data-q]')) b.classList.toggle('sel', +b.dataset.q === save.q); resize(); }
+function applySettings() { game.hard = save.hard; buzz.on = !!save.buzz; for (const b of document.querySelectorAll('[data-b]')) b.classList.toggle('sel', +b.dataset.b === save.buzz); for (const b of document.querySelectorAll('[data-h]')) b.classList.toggle('sel', +b.dataset.h === save.hard); audio.vol.sfx = save.sfx; audio.vol.music = save.music; audio.setVolumes(); input.sens = save.sens; const size = [1024, 2048, 2048][save.q], big = [2048, 4096, 4096][save.q]; for (const l of [world.leaves, world.leaves2]) if (l) { l.main = [0.72, 0.85, 1][save.q]; l.shade = [0.12, 0.2, 0.4][save.q]; } for (const [l, n] of [[sun, size], [still, big]]) if (l.shadow.mapSize.x !== n || !l.shadow.map) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; stale = true; } for (const b of document.querySelectorAll('[data-q]')) b.classList.toggle('sel', +b.dataset.q === save.q); resize(); }
+$('r-buzz').hidden = !navigator.vibrate || !matchMedia('(pointer: coarse)').matches; for (const b of document.querySelectorAll('[data-b]')) b.onclick = () => { save.buzz = +b.dataset.b; applySettings(); tap(30); };
 for (const k of ['sfx', 'music', 'sens']) { $('s-' + k).value = save[k]; $('s-' + k).oninput = e => { save[k] = +e.target.value; applySettings(); }; } for (const b of document.querySelectorAll('[data-h]')) b.onclick = () => { save.hard = +b.dataset.h; applySettings(); }; for (const b of document.querySelectorAll('[data-q]')) b.onclick = () => { save.q = +b.dataset.q; applySettings(); sharpen(); };
 let scaleQ = 1, stale = true;
 /** How sharp each place is drawn, learned while playing: smooth motion comes before fine dots. A place that ran without a hitch is tried one step sharper on the next visit. */

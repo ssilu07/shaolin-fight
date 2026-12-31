@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 const NOISE = 'float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); } float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x), mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x), f.y); } float fb(vec2 p){ return vn(p)*.55+vn(p*2.1+7.)*.3+vn(p*4.3+3.)*.15; }\n';
 export class Fires {
-  constructor(max = 40) {
+  constructor(max = 40, lights = 4) {
     this.max = max; this.t = { value: 0 }; this.group = new THREE.Group(); this.spots = []; const sets = this.sets = {};
     const make = (name, per, vertex, fragment, blending, order) => { const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1); g.index = q.index; g.attributes.position = q.attributes.position; g.attributes.uv = q.attributes.uv; const a = new THREE.InstancedBufferAttribute(new Float32Array(max * per * 4), 4), b = new THREE.InstancedBufferAttribute(new Float32Array(max * per * 2), 2); g.setAttribute('a', a); g.setAttribute('b', b); const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending, uniforms: { t: this.t, dim: { value: 1 } }, vertexShader: 'attribute vec4 a; attribute vec2 b; uniform float t; varying vec2 v; varying float s, l;\n' + vertex, fragmentShader: 'varying vec2 v; varying float s, l; uniform float t, dim;\n' + NOISE + fragment })); m.frustumCulled = false; m.renderOrder = order; this.group.add(m); sets[name] = { a, b, per, mesh: m }; };
     make('flame', 6, 'void main(){ v=uv; s=b.x; l=b.y; vec3 c=a.xyz; vec3 r=normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0])); vec3 p=c+r*position.x*a.w*(.62+.2*sin(s*31.))+vec3(0.,(uv.y-.06)*a.w*(1.25+.18*sin(t*3.+s*40.)),0.); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }',
@@ -11,7 +11,7 @@ export class Fires {
     make('smoke', 7, 'void main(){ v=uv; s=b.x; l=fract(t*(.085+.03*b.x)+b.y); float z=a.w*(.7+l*2.6); vec3 c=a.xyz+vec3(l*l*2.6+sin(l*5.+s*20.)*.35*a.w, a.w*.8+l*a.w*5.2, l*l*1.1); float r=s*6.28+l*1.6; vec2 q=mat2(cos(r),sin(r),-sin(r),cos(r))*position.xy; vec4 p=viewMatrix*vec4(c,1.); p.xy+=q*z; gl_Position=projectionMatrix*p; }',
       'void main(){ vec2 p=v-.5; float n=fb(v*3.2+s*13.+t*.12); float k=smoothstep(.5,.08,length(p)+(n-.5)*.42)*smoothstep(0.,.16,l)*(1.-l); vec3 c=mix(vec3(.34,.15,.06), vec3(.055,.052,.058), smoothstep(.0,.24,l)); gl_FragColor=vec4(c*(.7+.6*n)*mix(1.,dim,.5), k*.40); if(gl_FragColor.a<.006) discard;\n#include <colorspace_fragment>\n }', THREE.NormalBlending, 4);
     make('ember', 9, 'void main(){ v=uv; s=b.x; l=fract(t*(.22+.12*s)+b.y); vec3 c=a.xyz+vec3(sin(t*1.7+s*50.)*.5*a.w*l+l*1.3, a.w*(.5+l*4.6), cos(t*1.3+s*70.)*.5*a.w*l+sin(s*90.)*.3); vec4 p=viewMatrix*vec4(c,1.); p.xy+=position.xy*(.035+.03*s)*(1.-l); gl_Position=projectionMatrix*p; }', 'void main(){ float k=smoothstep(.5,.1,length(v-.5)); gl_FragColor=vec4(vec3(1.,.45,.10)*k*(1.-l)*1.6*(.6+.4*sin(t*9.+s*60.)),1.);\n#include <colorspace_fragment>\n }', THREE.AdditiveBlending, 6);
-    this.lights = Array.from({ length: 4 }, () => { const l = new THREE.PointLight('#ff9348', 0, 24, 1.45); this.group.add(l); return l; }); this.set([]);
+    this.lights = Array.from({ length: lights }, () => { const l = new THREE.PointLight('#ff9348', 0, 24, 1.45); this.group.add(l); return l; }); this.set([]);
   }
   /** spots: {x, y, z, s size, smoke 0..1, light} */
   set(spots) {
