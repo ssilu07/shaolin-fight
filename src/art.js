@@ -96,6 +96,8 @@ function texture(c, srgb = true, repeat = true) {
 }
 
 export const wind = { value: 0 };
+/** Where feet are, for the grass: x, y, z and how hard it is pressed. */
+export const tread = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) };
 const T = {};
 export const worldTex = T;
 /** Everything photographic about the temple is baked ahead of time, see tools/world_textures.py. */
@@ -109,14 +111,15 @@ export async function loadMore(renderer) {
   await Promise.all(['dirt', 'litter', 'thatch', 'planks', 'plaster'].flatMap(n => [[n, 1, 1], [n + '_n', 0, 1]]).concat([['bamboo', 1, 0]]).map(async ([n, srgb, tile]) => { const t = await l.loadAsync(`${import.meta.env.BASE_URL}world/${n}.webp`); if (srgb) t.colorSpace = THREE.SRGBColorSpace; if (tile) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = an; T[n] = t; }));
 }
 /** Coloured surfaces with baked grain projected from three sides: `grain` picks streaks (wood, tile) over speckle (stone). */
-export function surface({ scale = 0.5, bump = 0.5, grain = 0.35, sway = 0, amount = 1, rough = 0, leaf = false, ...opts } = {}) { // only give `rough` to things that should catch the light; the rest use the cheap matte model
+export function surface({ scale = 0.5, bump = 0.5, grain = 0.35, sway = 0, amount = 1, rough = 0, leaf = false, trod = false, ...opts } = {}) { // only give `rough` to things that should catch the light; the rest use the cheap matte model
   const m = rough ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, ...opts }) : new THREE.MeshLambertMaterial({ vertexColors: true, ...opts }), f = n => n.toFixed(4);
   if (opts.alphaToCoverage) Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }); // the picture itself stays opaque, or the page shines through the edge of every leaf
   amount *= 0.55; bump = 0; // grain stays quiet: strong noise crawls as the camera moves
   m.onBeforeCompile = s => {
-    s.uniforms.uDetail = { value: T.detail }; s.uniforms.uWind = wind;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPp; varying vec3 vPn; uniform float uWind;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPp = position * ${f(scale)}; vPn = normal;` + (sway ? `\ntransformed.xz += sin(uWind * 1.6 + position.x * .7 + position.z * .9 + position.y * 1.3) * ${f(sway)} * vec2(1., .6);` : ''));
+    s.uniforms.uDetail = { value: T.detail }; s.uniforms.uWind = wind; if (trod) s.uniforms.tread = tread;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPp; varying vec3 vPn; uniform float uWind;' + (trod ? ' uniform vec4 tread[6];' : ''))
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPp = position * ${f(scale)}; vPn = normal;` + (sway ? `\ntransformed.xz += sin(uWind * 1.6 + position.x * .7 + position.z * .9 + position.y * 1.3) * ${f(sway)} * vec2(1., .6);` : '') + (trod ? `
+if (position.y < tread[0].y + 1.7) for (int i = 0; i < 6; i++) { vec2 d = position.xz - tread[i].xz; float l = length(d), up = position.y - tread[i].y, k = tread[i].w * smoothstep(.85, .12, l) * clamp(up * 2.2 + .05, 0., 1.) * (1. - smoothstep(1.1, 1.6, up)); transformed.xz += d / max(l, .05) * k * .34; transformed.y -= k * min(.30, max(0., up) * .6); }` : ''));
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPp; varying vec3 vPn; uniform sampler2D uDetail; float dGrey;')
       .replace('#include <color_fragment>', !amount ? '#include <color_fragment>' : `#include <color_fragment>
         vec3 an = abs(vPn); vec2 dv = an.y > an.x && an.y > an.z ? vPp.xz : an.x > an.z ? vPp.zy : vPp.xy, gx = max(max(abs(dFdx(vPp)), abs(dFdy(vPp))).xz, abs(vec2(dFdx(vPp.y), dFdy(vPp.y))));
@@ -133,7 +136,7 @@ export function surface({ scale = 0.5, bump = 0.5, grain = 0.35, sway = 0, amoun
         { float thru = pow(max(0., dot(normalize(-vViewPosition), directionalLights[0].direction)) , 3.) * .55 + .10; reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * vec3(1.05, 1., .45) * thru * .32; } // sun glowing through the leaves
         #endif`);
   };
-  m.customProgramCacheKey = () => ['surface', scale, bump, grain, sway, amount, !!rough, leaf].join(); return m;
+  m.customProgramCacheKey = () => ['surface', scale, bump, grain, sway, amount, !!rough, leaf, trod].join(); return m;
 }
 
 export const zoning = { fn: null }; // each place cuts itself up its own way

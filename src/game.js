@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Rig, dress, M, D, N, CLIP, play as clip, gait, stepLength, track, mix, nudge } from './fighter.js';
 import { TOP, BELL, LOG } from './world.js';
+import { Tracks } from './tracks.js';
 import { here, ground, confine, camHits, solids } from './places.js';
 import { clamp, lerp } from './art.js';
 import { input } from './input.js';
@@ -53,13 +54,13 @@ class Foe {
 export class Game {
   constructor(scene, camera, world, fx, light, ui) {
     Object.assign(this, { scene, camera, world, fx, light, ui }); this.rig = new Rig('monk'); scene.add(this.rig.root);
-    this.moves = MOVES; this.foes = []; for (let i = 0; i < 13; i++) { const f = new Foe(i); scene.add(f.rig.root); this.foes.push(f); } this.cast = {}; this.boss = null; this.perk = PLAIN; this.hard = 1; this.knives = []; this.bring('boss');
+    this.tracks = new Tracks(scene); this.moves = MOVES; this.foes = []; for (let i = 0; i < 13; i++) { const f = new Foe(i); scene.add(f.rig.root); this.foes.push(f); } this.cast = {}; this.boss = null; this.perk = PLAIN; this.hard = 1; this.knives = []; this.bring('boss');
     this.pl = { p: V(0, 0, 3), v: V(), yaw: Math.PI }; this.cam = { yaw: Math.PI, pitch: 0.2, dist: 5, pos: V(0, 2, 8), look: V(0, 1.3, 0), shake: 0, idle: 9 }; this.mode = 'title'; this.time = 0; this.slow = 0; this.stop = 0; this.reset('title');
   }
   /** Make sure a leading figure exists; bodies are only built when a mission first needs them. */
   bring(kind) { if (!this.cast[kind]) { const f = this.cast[kind] = new Foe(kind === 'shade2' ? 11 : 9, BODY[kind] || 'ninja', !!LEAD[kind]); dress(f.rig, kind); this.scene.add(f.rig.root); this.foes.push(f); f.star = true; } return this.cast[kind]; }
   reset(mode, mission = null) {
-    this.mission?.leave(this); this.mode = mode; this.mission = mission; this.boss = null; this.bounds = null; this.cut = null; this.sneak = false; this.grabs = mode === 'endless'; this.tokens = 2; for (const k of this.knives) this.scene.remove(k.mesh); this.knives = []; this.gone = false; this.why = null; if (this.world.props) this.world.props.host = this; this.world.reset(); for (const f of this.foes) { f.alive = f.used = false; f.rig.root.visible = false; }
+    this.mission?.leave(this); this.mode = mode; this.mission = mission; this.boss = null; this.bounds = null; this.cut = null; this.sneak = false; this.grabs = mode === 'endless'; this.tokens = 2; for (const k of this.knives) this.scene.remove(k.mesh); this.knives = []; this.gone = false; this.why = null; if (this.world.props) this.world.props.host = this; this.world.reset(); this.tracks.clear(); this.fx.white = here.name === 'snow'; for (const f of this.foes) { f.alive = f.used = false; f.rig.root.visible = false; }
     const max = mode === 'mission' ? this.perk.hp : 100; Object.assign(this.pl, { max, hp: max, chi: 0, state: mode === 'title' ? 'calm' : 'move', t: 0, combo: 0, comboT: 0, inv: 0, buffer: null, bufferT: 0, chain: 0, chainT: 0, phase: 0, air: false, spin: 0, roll: 0, mash: 0, kickCool: 0, foot: 0, speed: 0, saved: false, toss: false }); this.pl.v.set(0, 0, 0);
     this.pl.p.set(0, 0, 3); this.pl.yaw = this.cam.yaw = Math.PI; this.cam.pitch = 0.17; Object.assign(this, { score: 0, kills: 0, best: 0, ringouts: 0, time: 0, slow: 0, stop: 0, queue: [], wave: -1, wait: 1.2, ended: false, taken: 0 }); if (mission) mission.place(this); this.pl.p.y = ground(this.pl.p.x, this.pl.p.z, G).y;
     this.rig.root.visible = true; this.rig.setStaff(mode === 'mission' ? this.perk.staff : 0); this.rig.set(clip('guard', 0), 1); this.cam.look.copy(this.pl.p); this.cam.look.y += 1.4; this.cam.focus = 0; setIntensity(0);
@@ -312,7 +313,7 @@ export class Game {
     if (p.y <= G.y || p.y < -12) {
       if (G.kind === 'water') { this.fx.splash(p.x, here.waterY, p.z); play('splash'); this.out(f, here.water); }
       else if (G.kind === 'bush' || G.kind === 'abyss') { if (G.kind === 'bush') { this.fx.leaves(p.x, G.y, p.z); play('thud'); } this.out(f, here.air); }
-      else { p.y = G.y; const v = -f.v.y; this.fx.dust(p.x, G.y, p.z, 7, 1); this.say('thud', p); this.world.props?.land(p.x, p.z, f.v.x, f.v.z); if (v > 9 && f.alive && !f.soft) { f.hp -= (v - 8) * 6; if (f.hp <= 0) { f.alive = false; this.kills++; this.score += 150; this.ui.hud(this); } } f.v.y = 0; f.v.x *= 0.5; f.v.z *= 0.5; if (G.kind === 'stairs') { f.v.z += 3; f.v.x *= 0.4; } f.roll = 0; f.go(f.alive ? 'down' : 'dead', 0.1); }
+      else { p.y = G.y; const v = -f.v.y; this.fx.dust(p.x, G.y, p.z, 7, 1); this.say('thud', p); this.world.props?.land(p.x, p.z, f.v.x, f.v.z); this.tracks.fall(p.x, p.z, f.yaw, this.fx); if (v > 9 && f.alive && !f.soft) { f.hp -= (v - 8) * 6; if (f.hp <= 0) { f.alive = false; this.kills++; this.score += 150; this.ui.hud(this); } } f.v.y = 0; f.v.x *= 0.5; f.v.z *= 0.5; if (G.kind === 'stairs') { f.v.z += 3; f.v.x *= 0.4; } f.roll = 0; f.go(f.alive ? 'down' : 'dead', 0.1); }
     }
   }
   knife(f, off) {
@@ -352,7 +353,7 @@ export class Game {
     this.clock = (this.clock || 0) + real; let dt = real; if (this.slow > 0) { this.slow -= real; dt *= 0.32; } if (this.stop > 0) { this.stop -= real; dt *= 0.04; }
     if (this.cut && (this.cut.t += real) > this.cut.shots[this.cut.i].sec) { this.cut.t = 0; if (++this.cut.i >= this.cut.shots.length) this.endCut(); else this.ui.caption(this.cut.shots[this.cut.i].say); }
     if (!this.cut) this.flow(dt); else this.mission?.idle?.(this, dt); this.busy = 0; for (const f of this.foes) if (f.alive && ['wind', 'claw', 'reach', 'hold', 'crouch', 'pounce'].includes(f.state)) this.busy++;
-    this.player(dt); for (const f of this.foes) if (f.used) this.foe(f, dt); if (this.knives.length) this.fling(dt); this.logHits(); if (this.world.update(dt, this.camera.position) === 'gong') this.gong(); this.world.props?.update(dt, this); this.fx.update(dt); this.camera_(real);
+    this.player(dt); for (const f of this.foes) if (f.used) this.foe(f, dt); if (this.knives.length) this.fling(dt); this.logHits(); if (this.world.update(dt, this.camera.position) === 'gong') this.gong(); this.world.props?.update(dt, this); this.tracks.update(dt, this); this.fx.update(dt); this.camera_(real);
     let n = 0; if (this.mode !== 'title') for (const f of this.foes) if (n < 3 && f.alive && f.warn > 0 && !this.cut) { const a = wrap(this.cam.yaw - Math.atan2(f.p.x - this.pl.p.x, f.p.z - this.pl.p.z)); if (Math.abs(a) > 0.75) this.ui.threat(n++, a); } while (n < 3) this.ui.threat(n++, null);
     if (this.boss) this.ui.bossHp(this.boss.hp / this.boss.max); const p = this.pl.p, L = this.light, s = 17 / L.shadow.mapSize.x, B = this.sunAxes ||= [V(13, 0, 15).normalize(), V(-15, 24, 13).cross(V(13, 0, 15)).normalize()], T = L.target.position.copy(p); T.y += 0.8; for (const a of B) { const d = T.dot(a); T.addScaledVector(a, Math.round(d / s) * s - d); } L.position.copy(T).add(this.sun ||= V(-15, 24, 13)); L.target.updateMatrixWorld(); // moves in whole shadow texels, so edges never crawl
   }

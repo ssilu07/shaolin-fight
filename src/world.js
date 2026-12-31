@@ -108,8 +108,8 @@ export class Foliage {
     }
     o.copy(top); R.set(w * 0.5, pine ? 0.5 : w * 0.45, w * 0.5); const tint = this.tint(0.04, light * 1.05); for (let i = 0; i < each; i++) { const d = V3(r() * 2 - 1, r() * 1.1 - 0.1, r() * 2 - 1).normalize(); this.spray(o.clone().addScaledVector(d, 0.1), d, pine ? 0.8 + r() * 0.4 : w * 0.18 + 0.6 + r() * 0.4, kind, tint, o, R); }
   }
-  meshes(map) {
-    const material = surface({ map, alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, sway: 0.05, bump: 0, amount: 0, leaf: true }), F = (a, k) => new THREE.Float32BufferAttribute(a, k); material.shadowSide = THREE.DoubleSide;
+  meshes(map, trod = false) { // trod: bends away from feet
+    const material = surface({ map, alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, sway: 0.05, bump: 0, amount: 0, leaf: true, trod }), F = (a, k) => new THREE.Float32BufferAttribute(a, k); material.shadowSide = THREE.DoubleSide;
     const share = this.share = { main: 1, shade: 0.4 };
     return [...this.z.values()].map(Q => {
       const n = Q.u.length / 12, r = rng(3), ord = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; [ord[i], ord[j]] = [ord[j], ord[i]]; } // shuffled, so any leading share of the cards still fills every crown
@@ -188,7 +188,7 @@ export function buildWorld(scene) {
     for (let i = 0; i < 4; i++) F.tree(C, s * (7 + i * 3.2), -0.5, 20 + q() * 4, 6 + q() * 2.5, 2.4, i % 2 ? 1 : 2, 1.05 + q() * 0.2, 130);
     for (let i = 0; i < 11; i++) F.clump(s * (15.1 - q() * 0.3), 0.12, 14 - i * 2.4, 0.32, 0.2 + q() * 0.18, 0.5, 9, 3, 1.05);
   }
-  W.still = [...C.chunks(mPaint), ...F.meshes(worldTex.leaf)]; W.still.forEach(add); W.leaves = F.share;
+  W.still = [...C.chunks(mPaint), ...F.meshes(worldTex.leaf, true)]; W.still.forEach(add); W.leaves = F.share;
 
   // breakable training dummies
   const dg = dummyGeometry(), dm = surface({ scale: 0.9, grain: 1 });

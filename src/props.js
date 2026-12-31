@@ -69,6 +69,8 @@ export class Props {
     let n = 0; for (const p of this.list) { p.broken = false; p.hp = { jar: 1, logs: 14, stall: 26, fence: 1 }[p.kind] || 1; p.lean = p.push = 0; p.dx = 1; p.dz = 0; p.fall = false; p.wob = 0; if (p.solid) p.solid.off = false; if (p.kind === 'jar') this.drawJar(p); else if (p.kind === 'logs') { p.first = n; for (const l of p.logs) this.logs.put(n++, l.p, l.q, l.s, l.c); } else if (p.kind === 'stall') { p.body.visible = true; p.top.rotation.z = 0; p.roof.geometry = p.flat; p.roof.position.set(0, 2.38, 0); p.roof.rotation.set(0.2, 0, 0); p.drop = 0; } else if (p.kind === 'fence') p.body.visible = true; }
   }
   drawJar(p) { const y = p.y0 ??= this.ground(p.x, p.z, O).y + 0.02; if (p.broken) this.pots.setMatrixAt(p.i, none); else { const e = 0.17 * p.k * clamp(p.lean * 4, -1, 1); q1.setFromAxisAngle(ax.set(p.dz, 0, -p.dx), p.lean); at.set(-p.dx * e, 0, -p.dz * e).applyQuaternion(q1); m4.compose(at.set(p.x + p.dx * e + at.x, y + at.y, p.z + p.dz * e + at.z), q1.multiply(q2.setFromAxisAngle(UP, p.yaw)), sc.setScalar(p.k)); this.pots.setMatrixAt(p.i, m4); } this.pots.instanceMatrix.needsUpdate = true; } // it tips over the edge of its foot
+  /** Is there spilt water here? */
+  wet(x, z) { for (const d of this.stains[0].list) if (d && d.t > 0.3 && Math.hypot(d.x - x, d.z - z) < d.r * 0.9) return true; return false; }
   stain(k, x, z, r, h, color) { const s = this.stains[k], i = s.i = (s.i + 1) % 12; s.mesh.visible = true; s.list[i] = { x, y: this.ground(x, z, O).y + 0.025, z, r, h, t: 0, a: rnd(0, 6.28) }; if (color) { s.mesh.setColorAt(i, col.set(color)); s.mesh.instanceColor.needsUpdate = true; } }
 
   /** Break it, with the blow going along (dx, dz). */
