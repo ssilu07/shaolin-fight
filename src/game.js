@@ -13,6 +13,8 @@ import { play, setIntensity } from './audio.js';
 import { film, ready, wheel } from './film.js';
 import { master, guarded, MASTERLY } from './master.js';
 import { Gear, arrowMesh } from './gear.js';
+import { finisher, watch, tend, frame } from './finish.js';
+import { within, lift, heave, forget, carried, haul } from './carry.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a, b) => a + Math.random() * (b - a);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), turn = (a, b, k) => a + wrap(b - a) * Math.min(1, k), G = {};
@@ -67,7 +69,7 @@ export class Game {
   /** Make sure a leading figure exists; bodies are only built when a mission first needs them. */
   bring(kind) { if (!this.cast[kind]) { const f = this.cast[kind] = new Foe(kind === 'shade2' ? 11 : 9, BODY[kind] || 'ninja', !!LEAD[kind]); dress(f.rig, kind); this.scene.add(f.rig.root); this.foes.push(f); f.star = true; } return this.cast[kind]; }
   reset(mode, mission = null) {
-    this.mission?.leave(this); this.mode = mode; this.mission = mission; this.boss = null; this.bounds = null; this.cut = null; this.sneak = false; this.grabs = mode === 'endless'; this.tokens = 2; for (const k of this.knives) this.scene.remove(k.mesh); this.knives = []; this.gone = false; this.why = null; if (this.world.props) this.world.props.host = this; this.world.reset(); this.tracks.clear(); if (mode !== 'title') this.walls(); this.fx.white = here.name === 'snow'; for (const f of this.foes) { f.alive = f.used = false; f.wall = null; f.ash = 0; f.rig.ash(0); f.rig.root.visible = false; }
+    forget(this); this.fin = this.shot = this.reach = null; this.finished = 0; this.mission?.leave(this); this.mode = mode; this.mission = mission; this.boss = null; this.bounds = null; this.cut = null; this.sneak = false; this.grabs = mode === 'endless'; this.tokens = 2; for (const k of this.knives) this.scene.remove(k.mesh); this.knives = []; this.gone = false; this.why = null; if (this.world.props) this.world.props.host = this; this.world.reset(); this.tracks.clear(); if (mode !== 'title') this.walls(); this.fx.white = here.name === 'snow'; for (const f of this.foes) { f.alive = f.used = false; f.wall = null; f.ash = 0; f.rig.ash(0); f.rig.root.visible = false; }
     const max = mode === 'mission' ? this.perk.hp : 100; Object.assign(this.pl, { max, hp: max, chi: 0, state: mode === 'title' ? 'calm' : 'move', t: 0, combo: 0, comboT: 0, inv: 0, buffer: null, bufferT: 0, chain: 0, chainT: 0, phase: 0, air: false, spin: 0, roll: 0, mash: 0, kickCool: 0, guardCool: 0, riposte: 0, turned: false, foot: 0, speed: 0, saved: false, toss: false }); this.pl.v.set(0, 0, 0);
     this.pl.p.set(0, 0, 3); this.pl.yaw = this.cam.yaw = Math.PI; this.cam.pitch = 0.17; Object.assign(this, { score: 0, kills: 0, best: 0, ringouts: 0, time: 0, slow: 0, stop: 0, queue: [], wave: -1, wait: 1.2, ended: false, taken: 0 }); if (mission) mission.place(this); this.pl.p.y = ground(this.pl.p.x, this.pl.p.z, G).y;
     this.rig.root.visible = true; this.rig.setStaff(mode === 'mission' ? this.perk.staff : 0); this.rig.set(clip('guard', 0), 1); this.cam.look.copy(this.pl.p); this.cam.look.y += 1.4; this.cam.focus = 0; setIntensity(0);
@@ -82,9 +84,9 @@ export class Game {
     if (this.mode === 'title' || this.ended) return; this.time += dt;
     if (this.queue.length) { this.queueT -= dt; if (this.queueT <= 0 && this.alive < 10) { if (this.spawn(this.queue[0])) this.queue.shift(); this.queueT = 0.38; } }
     if (this.mission) return this.mission.step(this, dt);
-    if (this.queue.length || this.alive > 0) return; this.wait -= dt; if (this.wait > 0) return; this.nextWave();
+    if (this.queue.length || this.alive > 0 || this.fin) return; this.wait -= dt; if (this.wait > 0) return; this.nextWave();
   }
-  get clear() { return !this.queue.length && this.alive === 0; }
+  get clear() { return !this.queue.length && this.alive === 0 && !this.fin; }
   nextWave() { // endless
     this.wait = 1.1; this.wave++; const n = this.wave + 1; this.ui.banner('Wave ' + n, n === 1 ? 'Last as long as you can' : ''); if (n > 1) this.heal(12); const top = this.pl.p.y > 5, a = top ? 'rail' : 'wall', b = top ? 'up' : 'gate'; this.world.gateTarget = 1; this.tokens = 2 + Math.min(2, Math.floor(this.wave / 3)); const S = Math.floor(n / 3), B = n < 4 ? 0 : 1 + Math.floor((n - 4) / 4), A = n < 5 ? 0 : 1 + Math.floor((n - 5) / 4); this.send([[b, 'shield', S], [a, 'bomber', B], [b, 'archer', A], [a, 'walker', Math.max(2, 2 + Math.floor(n * 0.8) - S)], [b, 'walker', Math.max(0, Math.floor(n * 0.7) - A - B)], [a, 'leaper', Math.floor(n / 2)], [b, 'brute', Math.floor(n / 3)]], n > 4 ? 2 : 1);
   }
@@ -128,7 +130,7 @@ export class Game {
   /** A blow on the shield: staffs wear it down slowly, a foot tears it away at once. */
   shielded(f, dx, dz, dmg, o) {
     const x = f.p.x - dx * 0.5, z = f.p.z - dz * 0.5; f.mad = 5; f.v.set(dx * 2.2, 0, dz * 2.2); this.say('wood', f.p); this.fx.hit(x, f.p.y + 1.15, z, 0.6); this.fx.chips(AT.set(x, f.p.y + 1.15, z), LOOSE.set(-dx, 0, -dz), 6);
-    if (o.arm === 'kick') { this.say('kick', f.p); this.bare(f, dx, dz); } else if ((f.shield -= dmg >= 20 ? 2 : 1) <= 0) this.bare(f, dx, dz); else this.ui.pop('Blocked');
+    if (o.arm !== 'staff') { if (o.arm === 'kick') this.say('kick', f.p); this.bare(f, dx, dz); } else if ((f.shield -= dmg >= 20 ? 2 : 1) <= 0) this.bare(f, dx, dz); else this.ui.pop('Blocked');
   }
   /** The shield is gone, and for a moment so is his balance. */
   bare(f, dx, dz) { f.shield = 0; f.stunT = 1.5; f.warn = 0; f.v.set(dx * 4, 0, dz * 4); f.go('stun', 0.08); this.fx.wood(f.p.x, f.p.y + 0.3, f.p.z); play('wood', { rate: 0.85 }); this.score += 40; this.ui.pop('Shield down'); this.shake(0.2); }
@@ -152,7 +154,7 @@ export class Game {
     if (f.kind === 'shade') { this.puff(f.p); f.rig.root.visible = false; f.used = false; f.state = 'gone'; this.ui.hud(this); return; }
     if (o.boom) { this.ui.hud(this); return; }
     if (o.gone) { f.rig.root.visible = false; f.used = false; f.state = 'gone'; this.ringouts++; this.score += 150; } else { this.launch(f, dx * kb, o.up || 2.9, dz * kb, !o.trip); if (o.trip) f.trip = 1; this.stop = Math.max(this.stop, 0.06); }
-    if (f.boss) { this.launch(f, dx * 7.5, 7.4, dz * 7.5, false); this.slow = 2.2; this.shake(0.8); play('roar'); for (const e of this.foes) if (e.alive) { const a = Math.atan2(e.p.x - f.p.x, e.p.z - f.p.z); this.kill(e, Math.sin(a), Math.cos(a), 5); } this.queue = []; }
+    if (f.boss) { this.launch(f, dx * 7.5, 7.4, dz * 7.5, false); this.slow = 2.2; if (f.p.distanceTo(P.p) < 7) watch(this, f, 4.6, 1.8); this.shake(0.8); play('roar'); for (const e of this.foes) if (e.alive) { const a = Math.atan2(e.p.x - f.p.x, e.p.z - f.p.z); this.kill(e, Math.sin(a), Math.cos(a), 5); } this.queue = []; }
     else if (!this.queue.length && this.alive === 0 && !this.ended) this.slow = 0.75; this.ui.hud(this);
   }
   hurt(dmg, from, o = {}) {
@@ -216,13 +218,15 @@ export class Game {
     if (play_) { mx = sy * input.y - cy * input.x; mz = cy * input.y + sy * input.x; for (const k of ['attack', 'kick', 'jump', 'dodge', 'chi', 'guard']) if (input.take(k)) { P.buffer = k; P.bufferT = 0.3; if (P.state === 'held' || P.state === 'lock') P.mash++; } }
     const mag = Math.min(1, Math.hypot(mx, mz)) * (this.sneak ? 0.36 : 1), want = P.bufferT > 0 ? P.buffer : null, used = () => { P.buffer = null; P.bufferT = 0; }, g = ground(P.p.x, P.p.z, G).y, m = P.move;
     const free = P.state === 'move' || (P.state === 'attack' && P.t > m.next) || (P.state === 'kick' && P.t > m.next) || (P.state === 'burst' && P.t > 0.3) || (P.state === 'guard' && P.turned) || (P.state === 'slam' && P.t > 0.35);
-    if (want && play_) {
+    if (P.load && play_ && !this.fin && (want === 'attack' || want === 'kick' || want === 'guard') && (P.state === 'move' || P.state === 'air')) { used(); heave(this, mx, mz); }
+    else if (want === 'guard' && play_ && this.reach && P.state === 'move') { used(); lift(this, this.reach); }
+    else if (want && play_ && !this.fin) {
       if (want === 'dodge' && !P.air && (free || (P.state === 'attack' && P.t < 0.08) || (P.state === 'attack' && P.did))) { used(); if (mag > 0.2) P.yaw = Math.atan2(mx, mz); P.v.x = Math.sin(P.yaw) * 9.5; P.v.z = Math.cos(P.yaw) * 9.5; P.inv = 0.42; P.perfect = false; this.act('dodge', 0.12); play('dodge'); P.rolled = 0.72; P.spin = 0; this.fx.dust(P.p.x, P.p.y, P.p.z, 5, 0.7); }
       else if (want === 'guard' && P.guardCool <= 0 && !P.air && (free || (P.state === 'attack' && P.t < 0.08) || (P.state === 'attack' && P.did))) {
         used(); let b = null, q = 4; for (const f of this.foes) if (f.alive && f.warn + (f.state === 'claw' || f.state === 'pounce' ? 1 : 0) > 0) { const d = f.p.distanceTo(P.p); if (d < q) { q = d; b = f; } } b ||= this.target(4, Math.sin(P.yaw), Math.cos(P.yaw)); if (b) P.yaw = Math.atan2(b.p.x - P.p.x, b.p.z - P.p.z); P.turned = false; P.guardCool = 0.62; P.spin = 0; this.act('guard', 0.05); play('swing', { gain: 0.5, rate: 1.3 }); }
       else if (P.air && P.state === 'air' && want === 'attack') { used(); P.v.y = -15; const f = this.target(4, Math.sin(P.yaw), Math.cos(P.yaw)); if (f) { P.v.x = (f.p.x - P.p.x) * 3; P.v.z = (f.p.z - P.p.z) * 3; P.yaw = Math.atan2(P.v.x, P.v.z); } this.act('dive', 0.12); play('sweep'); play('kiaiBig'); }
       else if (free && !P.air && want !== 'guard') {
-        if (this.mission && want !== 'chi') this.mission.noise?.(this, want); if (want === 'attack') { used(); P.chain = P.chainT > 0 ? P.chain % 4 + 1 : 1; this.attack(this.choose('attack', mx, mz), mx, mz); P.chainT = 0.95; }
+        if (this.mission && want !== 'chi') this.mission.noise?.(this, want); if ((want === 'attack' || (want === 'kick' && P.kickCool <= 0)) && finisher(this, want, mx, mz, MOVES)) used(); else if (want === 'attack') { used(); P.chain = P.chainT > 0 ? P.chain % 4 + 1 : 1; this.attack(this.choose('attack', mx, mz), mx, mz); P.chainT = 0.95; }
         else if (want === 'kick' && P.kickCool <= 0) { used(); this.attack(this.choose('kick', mx, mz), mx, mz); P.kickCool = 0.5; }
         else if (want === 'jump') { used(); P.air = true; P.v.y = this.mode === 'mission' && this.perk.dive ? 9 : 7.6; this.act('air', 0.1); play('jump'); }
         else if (want === 'chi') { used(); if (P.chi >= 100) { P.chi = 0; P.pulse = 0; if (this.mode === 'mission' && this.perk.mend) this.heal(this.perk.mend); this.act('chi', 0.1); play('chi'); this.slow = 0.25; this.ui.hud(this); } else this.ui.pop('Chi not ready'); }
@@ -232,7 +236,7 @@ export class Game {
     { let near = 99; for (const f of this.foes) if (f.alive && f.state !== 'sleep' && f.state !== 'patrol') near = Math.min(near, f.p.distanceTo(P.p)); const ready = near < (P.ready ? 10 : 8.5); if (ready !== P.ready) { P.ready = ready; if (P.speed < 0.35 && P.state === 'move') this.rig.blend(0.42); } }
     if (P.state === 'move') {
       // with nobody near he sets off walking and works up to a run
-      P.go = mag > 0.05 ? (P.go || 0) + dt : Math.max(0, (P.go || 0) - dt * 4); if (P.go > 2) P.go = 2; const u = P.ready ? 1 : clamp((P.go - 0.45) / 0.75, 0, 1), sp = Math.min(5.4 * mag, lerp(2, 5.4, u * u * (3 - 2 * u))), k = Math.min(1, dt * (P.ready ? 11 : 7)); P.v.x = lerp(P.v.x, mag > 0.05 ? mx / mag * sp : 0, k); P.v.z = lerp(P.v.z, mag > 0.05 ? mz / mag * sp : 0, k); P.speed = Math.hypot(P.v.x, P.v.z); if (mag > 0.1) P.yaw = turn(P.yaw, Math.atan2(mx, mz), dt * 10);
+      P.go = mag > 0.05 ? (P.go || 0) + dt : Math.max(0, (P.go || 0) - dt * 4); if (P.go > 2) P.go = 2; const u = P.ready ? 1 : clamp((P.go - 0.45) / 0.75, 0, 1), sp = Math.min(5.4 * mag, lerp(2, 5.4, u * u * (3 - 2 * u))) * (P.load ? 0.78 : 1), k = Math.min(1, dt * (P.ready ? 11 : 7)); P.v.x = lerp(P.v.x, mag > 0.05 ? mx / mag * sp : 0, k); P.v.z = lerp(P.v.z, mag > 0.05 ? mz / mag * sp : 0, k); P.speed = Math.hypot(P.v.x, P.v.z); if (mag > 0.1) P.yaw = turn(P.yaw, Math.atan2(mx, mz), dt * 10);
       const run = P.speed > 0.35; if (run !== P.run) { P.run = run; if (run) P.phase = 0.9; this.rig.blend(run ? 0.26 : 0.34); } if (P.landT > 0) P.landT -= dt;
       if (run) { const w = clamp((P.speed - 2.3) / 1.7, 0, 1), o = P.phase; P.phase += P.speed / stepLength('walk', 'run', w) * dt; if (Math.floor(o * 2) !== Math.floor(P.phase * 2)) this.step(0.55 + w * 0.45); pose = gait('walk', 'run', w, P.phase); if (w > 0.6 && Math.floor(o * 2) !== Math.floor(P.phase * 2) && Math.random() < 0.5) this.fx.dust(P.p.x, P.p.y - 0.05, P.p.z, 1, 0.45);
         const tr = clamp(wrap(P.yaw - (P.yaw0 ?? P.yaw)) / Math.max(dt, 0.004) * 0.035 * w, -0.24, 0.24); P.lean = lerp(P.lean || 0, tr, Math.min(1, dt * 9)); nudge(pose, 'ch', 0, P.lean * 0.4, -P.lean); nudge(pose, 'hr', 0, 0, -P.lean * 0.7); nudge(pose, 'hd', 0, P.lean * 1.2, 0); if (this.sneak) { nudge(pose, 'ch', 0.2, 0, 0); nudge(pose, 'hd', -0.16, 0, 0); pose[1] -= 0.05; } }
@@ -260,13 +264,13 @@ export class Game {
       const k = clamp(P.t / 0.6, 0, 1), e = k * k, end = [0.75, 0.035, 0.5, 0.45, 0, 0.9]; for (let i = 0; i < 6; i++) pose[47 + i] = lerp(P.drop[i], end[i], i === 1 ? e : k); pose[48] += Math.abs(Math.sin(clamp((P.t - 0.6) * 9, 0, Math.PI))) * 0.06; pose[50] ||= 0.01;
     }
     if (P.state !== 'held' && P.state !== 'lock') this.rig.shiver = 0;
-    P.yaw0 = P.yaw; pose ||= guard(); const pz = P.p.z; P.p.x += P.v.x * dt; P.p.z += P.v.z * dt; confine(P.p, pz, 0.4); if (this.bounds) P.p.z = clamp(P.p.z, this.bounds[0], this.bounds[1]); if (P.p.y > 5 && !P.air && Math.abs(this.world.swing) < 0.12 && Math.abs(P.p.x) < 0.8 && Math.abs(P.p.z - LOG.z) < 1.7) { if (Math.abs(pz - LOG.z) >= 1.65) P.p.z = LOG.z + Math.sign(pz - LOG.z) * 1.7; else P.p.x = (P.p.x < 0 ? -1 : 1) * 0.8; } const y = ground(P.p.x, P.p.z, G).y; if (G.kind === 'abyss') { if (!P.air) { P.air = true; P.v.y = Math.min(0, P.v.y); if (P.state !== 'dead') this.act('air', 0.15); play('pain'); } if (P.p.y < -7) return this.drop(); }
+    P.yaw0 = P.yaw; pose ||= guard(); pose = carried(this, pose); const pz = P.p.z; P.p.x += P.v.x * dt; P.p.z += P.v.z * dt; confine(P.p, pz, 0.4); if (this.bounds) P.p.z = clamp(P.p.z, this.bounds[0], this.bounds[1]); if (P.p.y > 5 && !P.air && Math.abs(this.world.swing) < 0.12 && Math.abs(P.p.x) < 0.8 && Math.abs(P.p.z - LOG.z) < 1.7) { if (Math.abs(pz - LOG.z) >= 1.65) P.p.z = LOG.z + Math.sign(pz - LOG.z) * 1.7; else P.p.x = (P.p.x < 0 ? -1 : 1) * 0.8; } const y = ground(P.p.x, P.p.z, G).y; if (G.kind === 'abyss') { if (!P.air) { P.air = true; P.v.y = Math.min(0, P.v.y); if (P.state !== 'dead') this.act('air', 0.15); play('pain'); } if (P.p.y < -7) return this.drop(); }
     for (const f of this.foes) if (f.alive && !(f.state === 'sleep' && f.lying) && !HIDDEN[f.state] && f.state !== 'fly' && f.state !== 'down' && f !== P.by && P.state !== 'dodge') { const dx = P.p.x - f.p.x, dz = P.p.z - f.p.z, d = Math.hypot(dx, dz), R = 0.75 * (f.boss ? 1.4 : 1); if (d < R && d > 0.01 && Math.abs(P.p.y - f.p.y) < 1.4) { P.p.x += dx / d * (R - d) * 0.5; P.p.z += dz / d * (R - d) * 0.5; } }
     if (P.air) { P.v.y -= 21 * dt; P.p.y += P.v.y * dt; if (P.p.y <= y && P.v.y < 0) { P.p.y = y; P.air = P.toss = false; P.v.y = 0; if (P.state === 'dive') { this.act('slam', 0.04); const big = this.mode === 'mission' && this.perk.dive; this.blast(P.p, big ? 4.4 : 3, big ? 34 : 20, big ? 9 : 7); play('slam'); this.shake(0.45); this.stop = 0.06; } else { P.landT = 0.34; this.act('move', 0.1); this.fx.dust(P.p.x, y, P.p.z, 4, 0.6); this.step(1.3); play('cloth'); } } }
     else P.p.y = lerp(P.p.y, y, Math.min(1, dt * 18));
     const R = this.rig, lie = P.state === 'dead' ? clamp(P.t - 0.3, 0, 0.6) / 0.6 : 0; R.root.position.copy(P.p); R.turn.rotation.y = P.yaw + P.spin; R.tilt.rotation.x = lie * (G.kind === 'stairs' ? SLOPE : 0);
     R.tumble(P.state === 'dodge' ? P.roll : 0, 0.52); const cs = Math.cos(P.yaw), sn = Math.sin(P.yaw); R.cloth(P.v.x * cs - P.v.z * sn, P.v.x * sn + P.v.z * cs, dt); R.set(pose, dt);
-    R.root.updateMatrixWorld(true); this.tip ||= V(); this.mid ||= V(); R.staff.localToWorld(this.tip.set(0, 0, 1.03)); R.staff.localToWorld(this.mid.set(0, 0, 0.1)); this.fx.uT.value.set(P.state === 'chi' ? '#ffc14d' : '#fff3d8'); this.fx.staff(trail, this.mid, this.tip, dt); this.scrape(trail, dt);
+    R.root.updateMatrixWorld(true); this.tip ||= V(); this.mid ||= V(); R.staff.localToWorld(this.tip.set(0, 0, 1.03)); R.staff.localToWorld(this.mid.set(0, 0, 0.1)); this.fx.uT.value.set(P.state === 'chi' ? '#ffc14d' : '#fff3d8'); this.fx.staff(trail, this.mid, this.tip, dt); this.scrape(trail, dt); haul(this, dt);
   }
 
   // 23.2-24.9 s: the abbot drives him back against the bell, staff between them
@@ -438,16 +442,16 @@ export class Game {
     const tx = P.p.x, ty = P.p.y + 1.42, tz = P.p.z; t.x = lerp(t.x, tx, Math.min(1, dt * 14)); t.y = lerp(t.y, ty, Math.min(1, dt * 9)); t.z = lerp(t.z, tz, Math.min(1, dt * 14)); if (t.distanceTo(P.p) > 9) t.set(tx, ty, tz);
     const cp = Math.cos(pitch), dx = -Math.sin(c.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(c.yaw) * cp; let L = 0.6; while (L < c.dist && !camHits(t.x + dx * (L + 0.25), t.y + dy * (L + 0.25), t.z + dz * (L + 0.25))) L += 0.12; c.len = c.len === undefined || L < c.len ? L : lerp(c.len, L, Math.min(1, dt * 4));
     if (this.gone) { t.y = Math.max(t.y - dt * 2, -8); }
-    c.shake = Math.max(0, c.shake - dt * 1.9); const q = c.shake * c.shake * 0.34, n = () => (Math.random() - 0.5) * q; this.camera.position.set(t.x + dx * c.len + n(), t.y + dy * c.len + n(), t.z + dz * c.len + n()); this.camera.lookAt(t.x, t.y + 0.12, t.z);
+    c.shake = Math.max(0, c.shake - dt * 1.9); const q = c.shake * c.shake * 0.34, n = () => (Math.random() - 0.5) * q; this.camera.position.set(t.x + dx * c.len + n(), t.y + dy * c.len + n(), t.z + dz * c.len + n()); this.camera.lookAt(t.x, t.y + 0.12, t.z); frame(this);
   }
   /** Story scene: a few slow shots with a line each. The world keeps moving. */
   playCut(shots) { this.cut = { shots, i: 0, t: 0 }; this.ui.scene(true); this.ui.caption(shots[0].say); }
   endCut() { if (!this.cut) return; this.cut = null; this.ui.scene(false); input.clear(); const c = this.cam; c.len = undefined; c.look.copy(this.pl.p); c.look.y += 1.4; this.mission?.begin?.(this); }
   update(real) {
-    this.clock = (this.clock || 0) + real; let dt = real; if (this.slow > 0) { this.slow -= real; dt *= 0.32; } if (this.stop > 0) { this.stop -= real; dt *= 0.04; }
+    this.clock = (this.clock || 0) + real; tend(this, real); let dt = real; if (this.slow > 0) { this.slow -= real; dt *= 0.32; } if (this.stop > 0) { this.stop -= real; dt *= 0.04; }
     if (this.cut && (this.cut.t += real) > this.cut.shots[this.cut.i].sec) { this.cut.t = 0; if (++this.cut.i >= this.cut.shots.length) this.endCut(); else this.ui.caption(this.cut.shots[this.cut.i].say); }
     if (!this.cut) this.flow(dt); else this.mission?.idle?.(this, dt); this.busy = 0; for (const f of this.foes) if (f.alive && ['wind', 'claw', 'reach', 'hold', 'crouch', 'pounce'].includes(f.state)) this.busy++;
-    this.player(dt); for (const f of this.foes) if (f.used) this.foe(f, dt); this.corpses(dt); this.fire(dt); if (this.knives.length) this.fling(dt); this.logHits(); if (this.world.update(dt, this.camera.position) === 'gong') this.gong(); this.world.props?.update(dt, this); this.tracks.update(dt, this); this.fx.update(dt); this.camera_(real);
+    this.player(dt); for (const f of this.foes) if (f.used) this.foe(f, dt); this.corpses(dt); this.fire(dt); if (this.knives.length) this.fling(dt); this.logHits(); if (this.world.update(dt, this.camera.position) === 'gong') this.gong(); this.world.props?.update(dt, this); this.tracks.update(dt, this); this.fx.update(dt); this.camera_(real); this.reach = within(this); this.ui.hand(this.pl.load ? 'Throw' : this.reach ? 'Lift' : 'Block', this.alive > 0);
     let n = 0; if (this.mode !== 'title') for (const f of this.foes) if (n < 3 && f.alive && f.warn > 0 && !this.cut) { const a = wrap(this.cam.yaw - Math.atan2(f.p.x - this.pl.p.x, f.p.z - this.pl.p.z)); if (Math.abs(a) > 0.75) this.ui.threat(n++, a); } while (n < 3) this.ui.threat(n++, null);
     if (this.boss) this.ui.bossHp(this.boss.hp / this.boss.max); const p = this.pl.p, L = this.light, s = 17 / L.shadow.mapSize.x, B = this.sunAxes ||= [V(13, 0, 15).normalize(), V(-15, 24, 13).cross(V(13, 0, 15)).normalize()], T = L.target.position.copy(p); T.y += 0.8; for (const a of B) { const d = T.dot(a); T.addScaledVector(a, Math.round(d / s) * s - d); } L.position.copy(T).add(this.sun ||= V(-15, 24, 13)); L.target.updateMatrixWorld(); // moves in whole shadow texels, so edges never crawl
   }

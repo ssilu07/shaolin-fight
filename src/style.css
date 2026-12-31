@@ -79,3 +79,4 @@ dl { display: grid; grid-template-columns: auto auto; gap: 3px 34px; margin: 4px
 .flip #layout { align-items: center; } .flip.touch #combo { left: auto; right: max(22px, env(safe-area-inset-right)); } .flip #swipe.move { left: auto; right: 13%; } .flip #swipe.look { right: auto; left: 20%; }
 @media (max-height: 520px) and (orientation: landscape) { .flip.touch #lesson { left: auto; right: max(20px, env(safe-area-inset-right)); top: 66px; } }
 #layout { z-index: 3; pointer-events: none; background: none; } #layout input, #layout button { pointer-events: auto; } [data-state=layout] #hud { background: #16282b8c; } /* its own controls stay in reach even with a game button dropped on them */
+#hand { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font-weight: 800; text-shadow: 0 1px 4px #000c; } #hand kbd { background: #1c2a2cd1; padding: 3px 9px; margin-right: 4px; } #hand:empty, .touch #hand, .lesson #hand { display: none; }

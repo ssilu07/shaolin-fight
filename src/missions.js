@@ -146,7 +146,7 @@ export class Mission {
   constructor(i) { this.i = i; this.def = MISSIONS[i]; for (const k of ['contact', 'killed', 'noise', 'strike', 'crash', 'bell', 'fell', 'parried']) this[k] = (g, ...a) => this.h[k]?.(...a); }
   place(g) { const [x, z, yaw = Math.PI] = this.def.at; g.pl.p.set(x, 0, z); g.pl.yaw = g.cam.yaw = yaw; this.s = {}; this.it = null; this.w = 0; this.h = this.def.make(g, this.s); }
   begin(g) { g.ui.banner(this.def.title, this.def.sub); }
-  step(g, dt) { this.h.tick?.(dt); if (g.ended) return; this.it ||= this.h.run(); const w = this.w; if (typeof w === 'number') { if ((this.w -= dt) > 0) return; } else if (!w()) return; const r = this.it.next(); if (r.done) g.win(); else this.w = r.value; }
+  step(g, dt) { this.h.tick?.(dt); if (g.ended || g.fin) return; this.it ||= this.h.run(); const w = this.w; if (typeof w === 'number') { if ((this.w -= dt) > 0) return; } else if (!w()) return; const r = this.it.next(); if (r.done) g.win(); else this.w = r.value; }
   idle(g, dt) { this.h.idle?.(dt); }
   mark(g) { return g.ended || g.cut ? null : this.h.mark?.() || null; }
   leave() { this.h?.leave?.(); }
