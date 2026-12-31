@@ -1,10 +1,13 @@
 // Reasons to come back: a gift each day, three challenges, coins, and the strength they buy.
-const $ = id => document.getElementById(id), GIFT = [30, 40, 50, 60, 80, 100, 200], PRICE = [100, 200, 350, 550, 800], BONUS = 100;
+const $ = id => document.getElementById(id), GIFT = [15, 20, 25, 30, 40, 50, 100], PRICE = [150, 350, 700, 1300, 2500], BONUS = 40;
+/** What a fight pays. The first time through a mission pays best, and more the further he has come. Everything that can be done again and again
+ *  (old missions, lost ones, endless waves) shares one small purse a day, so that coins cannot be ground out. */
+const PAY = { clear: 20, step: 1, chapter: 50, star: 15, kills: 3, most: 20, again: 5, wave: 3, daily: 100 };
 /** One from each row every day. top: the best single try counts, not the sum. */
 const TASKS = [
-  [{ id: 'kill', n: 40, text: 'Put down 40 of the dead', pay: 40 }, { id: 'chi', n: 3, text: 'Release your chi 3 times', pay: 40 }, { id: 'won', n: 2, text: 'Complete 2 missions, new or old', pay: 50 }],
-  [{ id: 'parry', n: 6, text: 'Turn aside 6 blows with Block', pay: 60 }, { id: 'throw', n: 5, text: 'Hit the dead 5 times with thrown jars or logs', pay: 60 }, { id: 'final', n: 3, text: 'Land 3 final blows', pay: 60 }, { id: 'dodge', n: 4, text: 'Make 4 perfect dodges', pay: 60 }],
-  [{ id: 'combo', n: 20, top: true, text: 'Land 20 blows in one combo', pay: 80 }, { id: 'wave', n: 5, top: true, text: 'Reach wave 5 in Endless waves', pay: 80 }, { id: 'gone', n: 4, text: 'Knock 4 of the dead into water or over an edge', pay: 80 }],
+  [{ id: 'kill', n: 40, text: 'Put down 40 of the dead', pay: 20 }, { id: 'chi', n: 3, text: 'Release your chi 3 times', pay: 20 }, { id: 'won', n: 2, text: 'Complete 2 missions, new or old', pay: 20 }],
+  [{ id: 'parry', n: 6, text: 'Turn aside 6 blows with Block', pay: 30 }, { id: 'throw', n: 5, text: 'Hit the dead 5 times with thrown jars or logs', pay: 30 }, { id: 'final', n: 3, text: 'Land 3 final blows', pay: 30 }, { id: 'dodge', n: 4, text: 'Make 4 perfect dodges', pay: 30 }],
+  [{ id: 'combo', n: 20, top: true, text: 'Land 20 blows in one combo', pay: 40 }, { id: 'wave', n: 5, top: true, text: 'Reach wave 5 in Endless waves', pay: 40 }, { id: 'gone', n: 4, text: 'Knock 4 of the dead into water or over an edge', pay: 40 }],
 ];
 const UPS = [
   { id: 'hp', name: 'Body', text: '10 more health' }, { id: 'dmg', name: 'Staff', text: 'Blows hit 5% harder' }, { id: 'chi', name: 'Breath', text: 'Chi fills 10% faster' },
@@ -18,7 +21,7 @@ export class Daily {
   /** save: the player's own record; say(text): a line on the screen during play; changed(): new strength. */
   constructor(save, store, { say, changed, chime }) {
     Object.assign(this, { save, store, say, changed, chime }); save.coins = Math.max(0, Math.floor(save.coins) || 0); save.up = { hp: 0, dmg: 0, chi: 0, block: 0, thrown: 0, ...save.up }; save.gift = { n: 0, on: '', ...save.gift }; for (const u of UPS) save.up[u.id] = Math.min(PRICE.length, Math.max(0, Math.floor(save.up[u.id]) || 0));
-    const d = save.day; if (!/^\d{4}-\d\d-\d\d$/.test(d?.key)) save.day = null; else save.day = { key: d.key, had: { ...d.had }, paid: Array.isArray(d.paid) ? d.paid : [0, 0, 0], bonus: d.bonus || 0 }; this.roll(); // a damaged record must not keep the game from starting
+    const d = save.day; if (!/^\d{4}-\d\d-\d\d$/.test(d?.key)) save.day = null; else save.day = { key: d.key, had: { ...d.had }, paid: Array.isArray(d.paid) ? d.paid : [0, 0, 0], bonus: d.bonus || 0, again: Math.max(0, +d.again || 0) }; this.roll(); // a damaged record must not keep the game from starting
   }
   /** Today's tasks. They follow from the date, so nothing need be fetched. */
   get tasks() { const [y, m, d] = this.save.day.key.split('-').map(Number), n = Math.round(Date.UTC(y, m - 1, d) / 864e5); return TASKS.map(row => row[n % row.length]); }
@@ -26,7 +29,7 @@ export class Daily {
   roll() {
     const s = this.save, now = key(new Date()); if (s.day?.key && s.day.key >= now) return false;
     if (s.day?.key) { this.tasks.forEach((t, i) => { if (this.done(t) && !s.day.paid[i]) s.coins += t.pay; }); if (this.all && !s.day.bonus) s.coins += BONUS; }
-    s.day = { key: now, had: {}, paid: [0, 0, 0], bonus: 0 }; this.store(); return true;
+    s.day = { key: now, had: {}, paid: [0, 0, 0], bonus: 0, again: 0 }; this.store(); return true;
   }
   have(t) { return Math.min(t.n, this.save.day.had[t.id] || 0); }
   done(t) { return this.have(t) >= t.n; }
@@ -39,8 +42,13 @@ export class Daily {
   count(id, n = 1) {
     this.roll(); const t = this.tasks.find(t => t.id === id); if (!t || this.done(t)) return; const h = this.save.day.had; h[id] = t.top ? Math.max(h[id] || 0, n) : (h[id] || 0) + n; if (this.done(t)) { this.store(); this.say(`Challenge done: ${t.text}`); this.chime(); }
   }
-  /** Coins for a fight just ended. */
-  earn({ kills, won, stars = 0, wave = 0 }) { const n = kills + (won ? 20 : 0) + stars * 25 + wave * 5; this.save.coins += n; this.store(); return n; }
+  /** Coins for a fight just ended. first: the mission's number, if it was won for the first time; last: it closes a chapter; stars: new ones, beyond the one for winning. */
+  earn({ kills, won, first = 0, last = false, stars = 0, wave = 0 }) {
+    this.roll(); const d = this.save.day, k = Math.min(PAY.most, Math.floor(kills / PAY.kills)); let n = stars * PAY.star, full = false;
+    if (first) n += PAY.clear + first * PAY.step + (last ? PAY.chapter : 0) + k;
+    else { const want = (wave ? Math.floor(kills / PAY.kills) + wave * PAY.wave : k) + (won ? PAY.again : 0), got = Math.min(want, Math.max(0, PAY.daily - d.again)); d.again += got; n += got; full = d.again >= PAY.daily; }
+    this.save.coins += n; this.store(); return { n, full };
+  }
   get strength() { const u = this.save.up; return { hp: u.hp * 10, dmg: 1 + u.dmg * 0.05, chi: 1 + u.chi * 0.1, block: u.block * 0.02, thrown: 1 + u.thrown * 0.15 }; }
 
   take(n) { this.save.coins += n; this.store(); this.chime(); this.today(); }
