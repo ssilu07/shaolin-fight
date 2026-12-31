@@ -74,5 +74,5 @@ function make(g, s) {
 }
 export class Lesson extends Mission {
   begin() {} // the card says it all
-  constructor() { super(-1); this.lesson = true; this.def = { title: 'Training', sub: 'Learn the staff before the night comes', at: [0, 9.5], make, star: '' }; }
+  constructor() { super(-1); this.lesson = true; this.def = { title: 'Tutorial', sub: 'Learn the staff before the night comes', at: [0, 9.5], make, star: '' }; }
 }

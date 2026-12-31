@@ -14,7 +14,7 @@
 <div id="loading" class="on">Sweeping the courtyard…</div>
 <div id="hud">
   <div id="vitals"><div id="hp"><i></i></div><div id="chi"><i></i></div></div>
-  <div id="right"><span id="score">0</span><button id="b-leave">Skip training</button><button id="b-pause" aria-label="Pause"><i></i><i></i></button></div>
+  <div id="right"><span id="score">0</span><button id="b-leave">Skip tutorial<kbd>T</kbd></button><button id="b-pause" aria-label="Pause"><i></i><i></i></button></div>
   <div id="boss"><span>The Hollow Abbot</span><div><i></i></div></div>
   <div id="ally"><span></span><div><i></i></div></div>
   <div id="goal" role="status"></div>
@@ -35,11 +35,11 @@
 <section id="menu" class="sheet title">
   <h1>Last Bell</h1>
   <p>One monk, one staff, and a mountain full of the dead.</p>
-  <nav><button id="b-start" class="main">Begin the story</button><button id="b-endless">Endless waves</button><button id="b-today">Daily rewards</button><button data-ups>Upgrades</button><button id="b-train">Training</button><button data-settings>Settings</button></nav>
+  <nav><button id="b-start" class="main">Begin the story</button><button id="b-endless">Endless waves</button><button id="b-today">Daily rewards</button><button data-ups>Upgrades</button><button id="b-train">Tutorial</button><button data-settings>Settings</button></nav>
   <p class="keys"><kbd>WASD</kbd> move <kbd>Click</kbd> or <kbd>J</kbd> strike <kbd>Right click</kbd> or <kbd>K</kbd> kick <kbd>Shift</kbd> roll <kbd>Space</kbd> jump <kbd>Q</kbd> block <kbd>E</kbd> chi</p>
   <p id="m-best"></p><p id="m-purse" data-purse></p>
 </section>
-<section id="pause" class="sheet" hidden><h2>Paused</h2><p id="z-powers"></p><nav><button id="b-resume" class="main">Resume</button><button id="b-restart">Start again</button><button id="b-leave2" hidden>Skip training</button><button id="b-map">Mountain map</button><button data-settings>Settings</button><button data-home>Main menu</button></nav></section>
+<section id="pause" class="sheet" hidden><h2>Paused</h2><p id="z-powers"></p><nav><button id="b-resume" class="main">Resume</button><button id="b-restart">Start again</button><button id="b-leave2" hidden>Skip tutorial</button><button id="b-map">Mountain map</button><button data-settings>Settings</button><button data-home>Main menu</button></nav></section>
 <section id="map" class="sheet" hidden>
   <div id="land"><svg id="road" viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid meet" aria-label="Missions on the mountain"></svg>
     <button id="b-south" class="turn"><b>1 to 12</b><svg viewBox="0 0 60 60" aria-hidden="true"><path d="M57,22 L30,24 L32,7 L3,31 L33,54 L30,38 L56,39 Z"/></svg><span>The South</span></button>
