@@ -13,7 +13,7 @@ const BIND = NAMES.map(n => { const b = MID[n] || SIDE[n[0]]; return V(MID[n] ||
 // The body was modelled with its arms out. Arm bones work in a hanging frame, so their inverse binds include the quarter turn.
 const INVERSE = NAMES.map((n, i) => { const t = new THREE.Matrix4().makeTranslation(-BIND[i].x, -BIND[i].y, -BIND[i].z); return !MID[n] && 'aeth'.includes(n[0]) ? new THREE.Matrix4().makeRotationZ(n[1] === 'L' ? -Math.PI / 2 : Math.PI / 2).multiply(t) : t; });
 const ARM = [0.274, 0.2762], LEG = [0.406, 0.4213], PALM = [0.043, -0.1, 0.01]; // PALM: centre of the closed fist from the wrist
-const FRONT = 0.25, WRIST = 1.35, LOW = 4, COST = [], SW = [], BEST = [0], GIVE = [0], UP = V(), HY = V(), H0 = new THREE.Quaternion(); // how far a fist keeps from the spine, how far (radians) a wrist may bend, how much an elbow dislikes rising over the shoulder
+const FRONT = 0.25, WRIST = 1.35, LOW = 4, FLARE = 0.36, COST = [], SW = [], BEST = [0], GIVE = [0], UP = V(), HY = V(), H0 = new THREE.Quaternion(); // how far a fist keeps from the spine, how far (radians) a wrist may bend, how much an elbow dislikes rising over the shoulder, and how wide it stands: tucked elbows vanish behind his back, where the camera is
 
 // ---------- assets ----------
 const lib = {}, tex = {}; const BASE = import.meta.env.BASE_URL + 'char/';
@@ -181,8 +181,8 @@ export class Rig {
       const fist = (roll, f) => { Y.copy(HY).applyAxisAngle(AX, roll); T2.copy(AX).multiplyScalar(f); X.crossVectors(Y, T2); m4.makeBasis(X, Y, T2); H0.setFromRotationMatrix(m4); hq.copy(H0); wrist(); };
       const wrist = () => { W.copy(off).applyQuaternion(hq).negate().add(GP); if (free > 0) W.lerp(T, free); };
       const elbow = sw => { P1.copy(pole).applyAxisAngle(T2.subVectors(GP, S0).normalize(), sw * s * (1 - free)); this.limb(S0, W, ARM, P1, -1, a, e); };
-      const inside = () => { D1.copy(E).sub(chest.position).applyQuaternion(q2.copy(chest.quaternion).invert()); return 10 * Math.max(0, 0.16 - D1.z) * clamp((0.24 - Math.abs(D1.x)) * 10, 0, 1) * clamp((0.36 - Math.abs(D1.y)) * 8, 0, 1) * clamp((D1.z + 0.2) * 8, 0, 1); }; // a wrist has no place in the ribs
-      const strain = sw => { elbow(sw); const bent = Y.set(0, -1, 0).applyQuaternion(hq).angleTo(D1.subVectors(E, J)); return Math.max(0, bent - 0.4) + 0.22 * Math.abs(sw) + E.distanceTo(W) * 20 + Math.max(0, D1.subVectors(J, S0).dot(UP) + 0.03) * LOW + inside(); };
+      const inside = p => { D1.copy(p).sub(chest.position).applyQuaternion(q2.copy(chest.quaternion).invert()); return 10 * Math.max(0, 0.16 - D1.z) * clamp((0.24 - Math.abs(D1.x)) * 10, 0, 1) * clamp((0.36 - Math.abs(D1.y)) * 8, 0, 1) * clamp((D1.z + 0.2) * 8, 0, 1); }; // a wrist has no place in the ribs
+      const strain = sw => { elbow(sw); const bent = Y.set(0, -1, 0).applyQuaternion(hq).angleTo(D1.subVectors(E, J)); return Math.max(0, bent - 0.4) + 0.22 * Math.abs(sw) + E.distanceTo(W) * 20 + Math.max(0, D1.subVectors(J, S0).dot(UP) + 0.03) * LOW + inside(E) + inside(P2.lerpVectors(J, E, 0.5)) + Math.max(0, FLARE - s * D1.copy(J).sub(chest.position).dot(P2.set(1, 0, 0).applyQuaternion(chest.quaternion))) * 5; };
       const look = f => { let c = 1e9; for (let i = -6; i < 6; i++) { fist(i * Math.PI / 6, f); let q = 1e9; for (let j = -3; j <= 3; j++) q = Math.min(q, strain(j * 0.4)); COST[i + 6] = q += 0.03 * Math.abs(i); if (q < c) { c = q; BEST[0] = i; } } const i = BEST[0] + 6, l = COST[(i + 11) % 12], r = COST[(i + 1) % 12], d = l + r - 2 * c; BEST[0] = (BEST[0] + (d > 1e-5 ? clamp((l - r) / (2 * d), -0.5, 0.5) : 0)) * Math.PI / 6; return c; };
       let f = this.flip[L]; const c0 = look(f); let to = BEST[0]; if (c0 > 1 && this.turned[L] >= 1 && look(-f) < c0 - 0.8) { to = BEST[0]; f = this.flip[L] = -f; this.turned[L] = 0; }
       const roll = clamp(to * (1 - Math.exp(-dt * 20)), -dt * 13, dt * 13); fist(roll, f); mem.copy(HY).applyAxisAngle(AX, roll).applyQuaternion(q1.copy(chest.quaternion).invert());
