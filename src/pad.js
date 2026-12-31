@@ -3,7 +3,7 @@ import { input } from './input.js';
 import { clamp } from './art.js';
 
 /** Size of each button, then its distance from the thumb's side of the screen and from the bottom. */
-const HOME = { attack: [94, 34, 34], kick: [70, 142, 26], dodge: [70, 122, 108], jump: [70, 40, 142], chi: [58, 214, 74] }, TALL = 212, HEAD = 60;
+const HOME = { attack: [94, 34, 34], kick: [70, 142, 26], dodge: [70, 122, 108], jump: [70, 40, 142], chi: [58, 214, 74], guard: [66, 202, 137] }, TALL = 212, HEAD = 60;
 const names = Object.keys(HOME), $ = id => document.getElementById(id), btn = k => document.querySelector(`#pad [data-act=${k}]`);
 let conf = null, keep = () => {}, spots = {}, hold = null;
 export const fresh = () => ({ k: 1, o: 1, flip: 0, at: {} });
@@ -16,7 +16,10 @@ const clash = (k, x, y) => names.find(n => n !== k && Math.hypot(x - spots[n].x,
 
 export function placePad() {
   if (!conf) return; const R = room(), q = scale(R); input.flip = !!conf.flip; document.body.classList.toggle('flip', input.flip); $('pad').style.opacity = conf.o; $('pad').style.setProperty('--q', q);
-  for (const n of names) { const [size, side, up] = HOME[n], [a, b] = conf.at[n] || [side, up], r = size * q / 2, x = a * q + r, [cx, cy] = fit(conf.flip ? R.l + x : R.w - R.r - x, R.h - b * q - r, r, R); spots[n] = { x: cx, y: cy, r }; put(n); }
+  for (const n of names) { const [size, side, up] = HOME[n], [a, b] = conf.at[n] || [side, up], r = size * q / 2, x = a * q + r, [cx, cy] = fit(conf.flip ? R.l + x : R.w - R.r - x, R.h - b * q - r, r, R); spots[n] = { x: cx, y: cy, r }; }
+  // a button that came with an update finds itself a free place among those the player has already moved
+  if (Object.keys(conf.at).length) for (const n of names) if (!conf.at[n] && clash(n, spots[n].x, spots[n].y)) { const s = spots[n], from = { ...s }; let best = 1e9; for (let x = 0; x <= R.w; x += 12) for (let y = 0; y <= R.h; y += 12) { const [a, b] = fit(x, y, s.r, R), d = Math.hypot(a - from.x, b - from.y); if (d < best && !clash(n, a, b)) { best = d; s.x = a; s.y = b; } } }
+  for (const n of names) put(n);
 }
 function put(n) { const s = spots[n], e = btn(n).style; e.width = e.height = s.r * 2 + 'px'; e.left = s.x - s.r + 'px'; e.top = s.y - s.r + 'px'; e.right = e.bottom = 'auto'; }
 

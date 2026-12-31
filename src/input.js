@@ -1,7 +1,7 @@
 // Keyboard, mouse and touch, all reduced to one small state object.
 export const input = { x: 0, y: 0, lookX: 0, lookY: 0, sens: 1, touch: false, flip: false, active: false, press: {}, take(k) { const v = this.press[k]; this.press[k] = false; return v; }, clear() { this.press = {}; keys.clear(); this.x = this.y = 0; stick = look = drag = null; place(0, 0, 0, 0, false); } };
 const keys = new Set(); let stick = null, look = null, drag = null;
-const MAP = { KeyJ: 'attack', KeyK: 'kick', KeyF: 'kick', Space: 'jump', ShiftLeft: 'dodge', ShiftRight: 'dodge', KeyL: 'dodge', KeyE: 'chi', KeyI: 'chi' };
+const MAP = { KeyJ: 'attack', KeyK: 'kick', KeyF: 'kick', Space: 'jump', ShiftLeft: 'dodge', ShiftRight: 'dodge', KeyL: 'dodge', KeyQ: 'guard', KeyU: 'guard', KeyE: 'chi', KeyI: 'chi' };
 
 export function bindInput(canvas, onPause) {
   addEventListener('keydown', e => {

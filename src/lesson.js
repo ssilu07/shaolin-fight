@@ -12,6 +12,7 @@ const STEPS = [
   { id: 'attack', title: 'Strike', text: 'Break a wooden post', keys: ['Click', 'J'], touch: 'Tap Strike', need: 3, pad: 'attack' },
   { id: 'kick', title: 'Kick', text: 'Send him flying', keys: ['Right click', 'K'], touch: 'Tap Kick', need: 2, pad: 'kick' },
   { id: 'dodge', title: 'Roll', text: 'He glows red before he hits. Roll away', keys: ['Shift'], touch: 'Tap Roll', need: 2, pad: 'dodge' },
+  { id: 'guard', title: 'Block and counter', text: 'Block just as he swings, then strike', keys: ['Q', 'Click'], touch: 'Tap Block, then Strike', need: 2, pad: 'guard' },
   { id: 'dive', title: 'Jump strike', text: 'Jump, then strike in the air', keys: ['Space', 'Click'], touch: 'Tap Jump, then Strike', need: 1, pad: 'jump' },
   { id: 'grab', title: 'Break free', text: 'When one holds you, strike fast', keys: ['Click', 'J'], touch: 'Tap Strike fast', need: 1, pad: 'attack' },
   { id: 'chi', title: 'Chi', text: 'The second bar is full. Let it out', keys: ['E'], touch: 'Tap Chi', need: 1, pad: 'chi' },
@@ -32,10 +33,11 @@ function make(g, s) {
       begin(2); yield done; praise(); yield 1.2;
       begin(3); s.f = bring(); yield done; praise(); yield 1.6; dismiss();
       begin(4); s.f = bring(); yield done; praise(); yield 1; dismiss();
-      begin(5); s.f = bring(0, 4); yield done; praise(); yield 1.4; dismiss();
-      begin(6); s.f = bring(Math.PI, 2.6); yield done; praise(); yield 1.4; dismiss();
-      begin(7); for (const a of [0.5, -0.5, 1.7, -1.7]) bring(a, 4); P.chi = 100; g.ui.hud(g); yield done; yield 1.2;
-      begin(8); for (const f of foes()) { f.cool = 1 + Math.random() * 2; } for (const a of [0.3, -0.3, 2.8]) { const f = bring(a, 6.5); if (f) f.cool = 1.5 + Math.random(); } yield () => g.clear; did(); g.ui.lesson(null); yield 0.4;
+      begin(5); s.f = bring(); yield done; praise(); yield 1.6; dismiss();
+      begin(6); s.f = bring(0, 4); yield done; praise(); yield 1.4; dismiss();
+      begin(7); s.f = bring(Math.PI, 2.6); yield done; praise(); yield 1.4; dismiss();
+      begin(8); for (const a of [0.5, -0.5, 1.7, -1.7]) bring(a, 4); P.chi = 100; g.ui.hud(g); yield done; yield 1.2;
+      begin(9); for (const f of foes()) { f.cool = 1 + Math.random() * 2; } for (const a of [0.3, -0.3, 2.8]) { const f = bring(a, 6.5); if (f) f.cool = 1.5 + Math.random(); } yield () => g.clear; did(); g.ui.lesson(null); yield 0.4;
     },
     tick(dt) {
       if (!step) return; if (P.hp < P.max * 0.5) { P.hp = P.max; g.ui.hud(g); } // nobody falls in training
@@ -49,6 +51,10 @@ function make(g, s) {
         if (f.state === 'wind' && P.state !== 'dodge' && !s.n) { f.t = Math.min(f.t, 0.3); f.warn = 0.3; } // the first time he waits, arm raised, until the roll is found
         else if (f.state === 'wind' && P.state !== 'dodge') g.slow = 0.1; // the second time he only slows
         if (P.state === 'dodge' && was !== 'dodge') { if (hits) { did(); g.ui.pop(s.n < step.need ? 'Once more' : 'Good'); } else g.ui.pop('Wait for the red glow'); } else if (P.state === 'hurt' && was !== 'hurt') g.ui.pop('Roll sooner');
+      } else if (id === 'guard' && f?.alive) {
+        const d = far(g, f.p.x, f.p.z), swings = f.state === 'wind' || f.state === 'claw'; if (f.state === 'walk') f.cool = d < 2.4 ? Math.min(f.cool, 0.5) : 99;
+        if (f.state === 'wind' && P.state !== 'guard' && !s.n && f.t > 0.36) { f.t = 0.36; f.warn = 0.3; } else if (f.state === 'wind' && P.state !== 'guard' && f.t > 0.36) g.slow = 0.1; // held at the top of the swing until the first block; after that only slowed
+        if (P.state === 'guard' && was !== 'guard') { if (!swings || (f.state === 'wind' && f.t < 0.18)) g.ui.pop('Wait for the swing'); else if (f.state === 'wind') f.t = Math.max(f.t, 0.45); } else if (P.state === 'hurt' && was !== 'hurt') g.ui.pop('Block sooner');
       } else if (id === 'dive') { if (P.state === 'slam' && was !== 'slam') did(); }
       else if (id === 'grab' && f?.alive) {
         if (P.by === f) { s.held = true; if (P.state === 'held') P.t = Math.min(P.t, 1.6); } else if (s.held && (P.state === 'twist' || P.state === 'burst' || P.state === 'attack' || P.state === 'move')) { s.held = false; did(); }
@@ -57,6 +63,7 @@ function make(g, s) {
     },
     strike(q) { if (step?.id === 'kick' && P.state === 'kick' && q === s.f && !done()) did(); else if (step?.id === 'grab' && !s.held && P.by !== q && !done()) return false; },
     contact() { if (step?.id !== 'attack' || done()) return 0; const d = posts.find(d => d.wob === 1 && far(g, d.solid.x, d.solid.z) < 3); if (d) { did(); if (!done()) d.hp = Math.max(d.hp, 2); else if (!d.solid.off) g.breakDummy(d); } return 0; },
+    parried() { if (step?.id === 'guard' && !done()) did(); },
     fell: () => step?.id !== 'fight', extra: () => true,
     mark() {
       if (s.spot) return s.spot; if (step?.id !== 'attack' || done()) return null;
